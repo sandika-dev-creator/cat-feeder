@@ -11,6 +11,20 @@ It feeds dry kibble on a schedule, can weigh the food in the bowl, and is design
 
 ---
 
+## On its wooden base
+
+The feeder stands on a two-level wooden base. The bowl sits 1-1/2" lower, on a load cell, so it can weigh every meal.
+
+| Front | Back (electronics box) |
+|---|---|
+| ![On the wooden base, front](docs/images/feeder_on_wooden_base_front.png) | ![On the wooden base, back](docs/images/feeder_on_wooden_base_back.png) |
+
+| Base, top view (inches) | Base, side view |
+|---|---|
+| ![Wooden base top view](docs/images/base_top_view.png) | ![Wooden base side view](docs/images/base_side_view.png) |
+
+Sizes, cutting list and the load cell steps: [docs/WOODEN_BASE.md](docs/WOODEN_BASE.md).
+
 ## How it works
 
 1. Kibble sits in the **tank** on top (about 1 litre, or about 1.5 litres with the 40 mm **tank extender**).

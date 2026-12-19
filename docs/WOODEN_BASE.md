@@ -4,6 +4,8 @@ The feeder stands on a wooden base with **two levels**. The stand and the electr
 The bowl sits **1-1/2" lower**, on a load cell, so its rim stays about 8 mm under the slider's tip and the food drops inside it.
 Only about 3/8" of wood shows in front of the bowl, so the cat can eat standing on the floor.
 
+![The feeder on its wooden base](images/feeder_on_wooden_base_front.png)
+
 | Top view | Side view |
 |---|---|
 | ![Top view](images/base_top_view.png) | ![Side view](images/base_side_view.png) |
