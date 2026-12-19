@@ -13,14 +13,14 @@ It feeds dry kibble on a schedule, can weigh the food in the bowl, and is design
 
 ## How it works
 
-1. Kibble sits in the **tank** on top.
+1. Kibble sits in the **tank** on top (about 1 litre, or about 1.5 litres with the 40 mm **tank extender**).
 2. It falls into the **barrel**, where a printed **auger** turns slowly.
 3. Each turn pushes a small, repeatable amount of food forward. It turns 1 turn forward, then 1/4 turn back, which frees stuck kibble.
 4. The food drops through the **slider** (a chute) into the **bowl**.
 5. An **AS5600 magnetic sensor** on the end cap measures how far the auger really turned.
 6. A **load cell + HX711** weighs the bowl, so the feeder knows how much food actually came out.
 7. A **DS1302 clock** keeps time without Wi-Fi. Wi-Fi is only switched on with the **mode button**, which keeps the ESP32 cool.
-8. A small **OLED** on the back panel shows the status.
+8. A small **OLED** in the side of the electronics box shows the status.
 
 ## Main parts
 
@@ -33,7 +33,7 @@ It feeds dry kibble on a schedule, can weigh the food in the bowl, and is design
 | Load cell + HX711 | Weighs the food in the bowl |
 | DS1302 clock module | Keeps the time without the internet |
 | MP1584 buck converter | 12 V to 5 V for the ESP32 |
-| 0.96" OLED (SSD1306, I2C) | Status display on the back panel |
+| 0.96" OLED (SSD1306, I2C) | Status display in the side of the electronics box |
 | 12 V 2 A wall adapter | Power |
 
 The full parts list is in [docs/ELECTRONICS.md](docs/ELECTRONICS.md).
@@ -45,9 +45,10 @@ cad/                  OpenSCAD source (edit numbers here, then export STL)
   revised/            the current feeder design (head, stand, tank, ...)
   baseline/           the previous version, used only for comparison checks
   roof_revision.scad  exports the head, front cap, floor plate and slider
+  lid_and_extender.scad  the 1.6 mm lid and the 40 mm tank extender
   elec_box.scad       the electronics box, back panel + board tray, bottom plate
 stl/                  print-ready files (already in print orientation)
-  feeder/             head, stand, tank, lid, front cap, floor plate, slider, patch, motor tray + posts
+  feeder/             head, stand, tank, tank extender, lid, front cap, floor plate, slider, patch, motor tray + posts
   auger_module/       auger, barrel, motor plate, end cap
   electronics_box/    box, back panel with board tray, bottom plate
 firmware/             ESP32 Arduino sketches
@@ -67,7 +68,11 @@ docs/                 guides and pictures
 
 ![Wiring diagram](docs/images/wiring.png)
 
-The electronics live on a **Veroboard (stripboard), 27 x 20 holes**. It sits on a tray in a small printed box behind the stand. Pull the back panel off and the board slides out with it.
+The electronics live on a **Veroboard (stripboard), 27 x 20 holes**. It lies on a flat tray in a small printed box behind the stand. Pull the back panel off and the board slides out with it.
+
+| Electronics box | Tank extender and lid |
+|---|---|
+| ![Electronics box](docs/images/electronics_box.png) | ![Tank extender and lid](docs/images/tank_extender_and_lid.png) |
 
 | Component side | Copper side (cuts) |
 |---|---|
@@ -80,6 +85,7 @@ The electronics live on a **Veroboard (stripboard), 27 x 20 holes**. It sits on 
 3. Export the print files:
    - `cad/roof_revision.scad` with `output = "head_print"` (or `cap_print`, `floor_print`, `slider_print`)
    - `cad/elec_box.scad` with `output = "box_print"` (or `panel_print`, `plate_print`)
+   - `cad/lid_and_extender.scad` with `output = "lid_print"` (or `ext_print`)
    - Then **File > Export > STL**.
 
 All screw holes are 3.0 mm, for M3 screws.
@@ -90,13 +96,15 @@ All screw holes are 3.0 mm, for M3 screws.
 - [x] Feeder body: head 13 mm longer with room for the AS5600, 1.6 mm roof, 2.0 mm floor plate and slider
 - [x] Electronics box design, clash-checked against every part
 - [x] Veroboard layout (checked: every connection correct, no shorts)
-- [ ] Back panel holes for the OLED window, panel-mount fuse holder and DC socket (waiting for the exact parts)
+- [x] Electronics box: fuse holder, power rocker, mode button and DC socket on the back panel, OLED in the right side wall
+- [x] 1.6 mm lid and 40 mm tank extender (+0.5 litre), checked against the printed tank
+- [x] Whole assembly clash-checked: 24 parts, no overlaps; the back panel and board slide out freely
 - [ ] Firmware update for the new board: TMC2209 pins, DS1302 clock, OLED, mode button with Wi-Fi on/off
 - [ ] Weighing base for the load cell under the bowl
 
 ## Safety
 
 - Use a sealed, approved 12 V adapter. Mains voltage never enters the feeder.
-- A T2A fuse protects the 12 V line.
+- A slow-blow 5 x 20 mm fuse (T2A or T2.5A) protects the 12 V line.
 - Never plug or unplug the motor while the power is on (it destroys the driver).
 - Use dry kibble only, and wash the tank before first use.

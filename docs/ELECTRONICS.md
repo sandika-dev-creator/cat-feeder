@@ -18,11 +18,11 @@
 |---|---|---|
 | MP1584 buck converter | 1 | bottom plate of the box. **Set to 5.0 V before connecting.** |
 | DS1302 clock module + CR2032 battery | 1 | bottom plate of the box |
-| 0.96" OLED, I2C, SSD1306 (4 pins) | 1 | back panel |
-| Momentary push button (mode) | 1 | back panel, must spring back (not latching) |
-| Mini toggle switch MTS-101 (power) | 1 | back panel |
-| Panel-mount fuse holder + T2A slow fuse, 5 x 20 mm | 1 | back panel |
-| DC socket, 5.5 x 2.1 mm | 1 | back panel |
+| 0.96" OLED, I2C, SSD1306 (4 pins), 27 x 27 mm board | 1 | right side wall of the box, 4 x M3 screws + nuts |
+| Momentary push button, 9 mm (mode) | 1 | back panel, must spring back (not latching) |
+| Mini rocker switch (power) | 1 | back panel (a rocker is safer than a toggle against curious paws) |
+| Panel-mount fuse holder + slow-blow glass fuse 5 x 20 mm, T2A or T2.5A | 1 | back panel |
+| DC socket, 5.5 x 2.1 mm, panel mount with nut | 1 | back panel |
 | 12 V 2 A wall adapter | 1 | sealed, approved type |
 | NEMA 17 stepper motor | 1 | on the motor plate |
 | AS5600 magnetic encoder (+ diametric magnet on the auger) | 1 | end cap; its DIR pin joined to GND on the sensor |
@@ -30,7 +30,7 @@
 | 10-way 5 mm screw terminal on a small piece of stripboard | 1 | the "junction board" inside the stand (see below) |
 
 ### Protection: only what is needed
-- **T2A slow fuse** in the 12 V line: blows on a short circuit.
+- **Slow-blow fuse (T2A or T2.5A)** in the 12 V line: blows on a short circuit, but not on the motor's start-up surge. Never use a fast (F) fuse here.
 - **C1 100 µF** at the TMC2209: smooths the motor's current pulses.
 - **No separate 3.3 V regulator is needed.** Everything on 3.3 V draws about 0.3 A at most (ESP32 with Wi-Fi, OLED, AS5600, HX711, clock). The ESP32 board's own regulator handles this with about 0.5 W of heat.
 
@@ -57,7 +57,7 @@ Holes are named **strip letter + column number**, e.g. `D4`. Strips run left to 
 
 - **Left end (column 1):** things on the back panel and the clock: 12 V in, DS1302, OLED, mode button.
 - **Right end (column 27):** buck converter, motor, AS5600, HX711 (the last three through the junction board).
-- **No mounting holes.** An M3 hole would cut into the neighbouring 12 V strip. The tray in the box holds the board by its edges.
+- **No mounting holes.** An M3 hole would cut into the neighbouring 12 V strip. The tray in the box is a plain flat plate: fix the board on it with double-sided foam tape.
 - Outside wires are **soldered straight into the holes** (2.54 mm screw terminals were not available). Put a cable tie or hot glue near each end of the board for strain relief.
 
 ### Soldering, step by step
