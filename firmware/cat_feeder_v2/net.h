@@ -1,0 +1,282 @@
+// ============================================================================
+//  net.h  -  Wi-Fi (only when you want it), the web page, the web API, internet time, updates over Wi-Fi.
+//
+//  WI-FI IS OFF MOST OF THE TIME (less heat, less power, nothing to hack).
+//   - Short press on the mode button  -> Wi-Fi ON for WIFI_ON_MINUTES (15 min); using the page keeps it on.
+//   - It first tries YOUR Wi-Fi (name and password set on the web page, stored in flash).
+//     Page: http://catfeeder.local  or the IP shown on the OLED.
+//   - Not found within 20 s (or never set) -> the feeder makes its OWN hotspot "CatFeeder"
+//     (password catfeeder123 until you change it). Page: http://192.168.4.1
+//   - On your Wi-Fi the clock is set from the internet and stored in the DS1302.
+//     On the hotspot the page sends your phone's time instead.
+//   - While Wi-Fi is on, the Arduino IDE can upload new firmware over the air (OTA, password OTA_PASS).
+//
+//  WEB API (the page in web_page.h uses these; any app could too). All answers are JSON.
+//    GET  /api/status                      everything the page shows
+//    GET  /api/log                         the last 24 events
+//    POST /api/feed      g=20              feed now (g optional: default = first meal's grams)
+//    POST /api/stop                        stop the motor at once
+//    POST /api/meals     e0=1&t0=07:00&g0=20 ... e5,t5,g5
+//    POST /api/settings  limit, maxbowl, gpt, inflight, rpm, back, usescale, screen
+//    POST /api/tare                        empty bowl on the plate -> 0 g
+//    POST /api/scalecal  w=100             known weight in the bowl
+//    POST /api/jog       d=f|b             one test turn forward / back
+//    POST /api/clear                       clear the alarm
+//    POST /api/time      epoch=1766140000  set the clock (the page sends the phone's time)
+//    POST /api/wifi      ssid=..&pass=..&ap=..   save Wi-Fi details (then reconnects)
+//    POST /api/wifioff                     switch Wi-Fi off now
+// ============================================================================
+#pragma once
+#include <WiFi.h>
+#include <WebServer.h>
+#include <ESPmDNS.h>
+#include <ArduinoOTA.h>
+#include <esp_sntp.h>
+#include "web_page.h"
+
+WebServer server(80);
+
+enum WifiState : uint8_t { WIFI_IS_OFF, WIFI_CONNECTING, WIFI_STA_OK, WIFI_AP_ON };
+WifiState wifiState = WIFI_IS_OFF;
+uint32_t wifiStartMs = 0, wifiLastUseMs = 0;
+bool ntpDone = false, otaStarted = false;
+
+String wifiLine() {
+  switch (wifiState) {
+    case WIFI_CONNECTING: return "Wi-Fi connecting...";
+    case WIFI_STA_OK:     return WiFi.localIP().toString();
+    case WIFI_AP_ON:      return String("Hotspot ") + AP_NAME;
+    default:              return "Wi-Fi off (press btn)";
+  }
+}
+
+void webInit();
+bool webStarted = false;
+void startServices() {
+  if (!webStarted) { webInit(); webStarted = true; }  // the web server can only start once the Wi-Fi radio is on
+  MDNS.begin(HOSTNAME);
+  MDNS.addService("http", "tcp", 80);
+  ArduinoOTA.setHostname(HOSTNAME);
+  ArduinoOTA.setPassword(OTA_PASS);
+  ArduinoOTA.onStart([]() { abortMove = true; });      // stop the motor before an update
+  ArduinoOTA.begin();
+  otaStarted = true;
+}
+
+void wifiOn() {
+  wifiLastUseMs = millis();
+  if (wifiState != WIFI_IS_OFF) return;
+  WiFi.persistent(false);
+  if (strlen(cfg.wifiSsid) > 0) {
+    WiFi.mode(WIFI_STA);
+    WiFi.setHostname(HOSTNAME);
+    WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
+    wifiState = WIFI_CONNECTING;
+    logEvent(String("Wi-Fi on, connecting to ") + cfg.wifiSsid);
+  } else {
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(AP_NAME, cfg.apPass);
+    wifiState = WIFI_AP_ON;
+    startServices();
+    logEvent("Wi-Fi on: hotspot " AP_NAME " (no home Wi-Fi set)");
+  }
+  wifiStartMs = millis();
+}
+
+void wifiOff() {
+  if (wifiState == WIFI_IS_OFF) return;
+  if (otaStarted) { ArduinoOTA.end(); MDNS.end(); otaStarted = false; }
+  WiFi.disconnect(true);
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
+  wifiState = WIFI_IS_OFF;
+  ntpDone = false;
+  logEvent("Wi-Fi off");
+}
+
+// Call from loop(): moves the Wi-Fi through its states, keeps the time, switches off when unused.
+void wifiLoop() {
+  if (wifiState == WIFI_IS_OFF) return;
+  if (wifiState == WIFI_CONNECTING) {
+    if (WiFi.status() == WL_CONNECTED) {
+      wifiState = WIFI_STA_OK;
+      startServices();
+      configTzTime(TIMEZONE, NTP_1, NTP_2);          // ask the internet for the time (answer comes in the background)
+      logEvent("Wi-Fi connected: http://" + WiFi.localIP().toString() + "  (or http://" HOSTNAME ".local)");
+    } else if (millis() - wifiStartMs > STA_TIMEOUT_MS) {
+      WiFi.disconnect(true);
+      WiFi.mode(WIFI_AP);
+      WiFi.softAP(AP_NAME, cfg.apPass);
+      wifiState = WIFI_AP_ON;
+      startServices();
+      logEvent("Home Wi-Fi not found: hotspot " AP_NAME " on, page http://192.168.4.1");
+    }
+  }
+  if (wifiState == WIFI_STA_OK && !ntpDone && clockValid() && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+    ntpDone = true;
+    rtcFromClock();
+    logEvent("Clock set from the internet");
+  }
+  if (wifiState == WIFI_STA_OK && WiFi.status() != WL_CONNECTED) { WiFi.reconnect(); }
+  if (otaStarted) ArduinoOTA.handle();
+  server.handleClient();
+  if (WiFi.softAPgetStationNum() > 0) wifiLastUseMs = millis();      // a phone is on the hotspot
+  if (millis() - wifiLastUseMs > WIFI_ON_MINUTES * 60000UL && !fs.busy) wifiOff();
+}
+
+// ---------- small JSON helpers (no library needed) ----------
+static String jstr(const String& s) {
+  String o = "\"";
+  for (char c : s) {
+    if (c == '"' || c == '\\') { o += '\\'; o += c; }
+    else if (c == '\n') o += "\\n";
+    else if ((uint8_t)c >= 0x20) o += c;
+  }
+  return o + "\"";
+}
+static String two(int v) { return (v < 10 ? "0" : "") + String(v); }
+static void sendJson(const String& body, int code = 200) {
+  wifiLastUseMs = millis();
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(code, "application/json", body);
+}
+static void ok(const String& msg = "ok") { sendJson("{\"ok\":true,\"msg\":" + jstr(msg) + "}"); }
+static void fail(const String& msg) { sendJson("{\"ok\":false,\"msg\":" + jstr(msg) + "}", 400); }
+static float argF(const char* n, float def) { return server.hasArg(n) ? server.arg(n).toFloat() : def; }
+
+void apiStatus() {
+  int mins; int nm = nextMeal(mins);
+  String j = "{";
+  j += "\"fw\":\"" FW_VERSION "\",";
+  j += "\"time\":" + jstr(timeText("%H:%M")) + ",\"date\":" + jstr(timeText("%a %d %b")) + ",";
+  j += "\"clock\":" + String(clockValid() ? "true" : "false") + ",";
+  j += "\"busy\":" + String(fs.busy ? "true" : "false") + ",";
+  j += "\"target\":" + String(fs.targetG, 1) + ",\"delivered\":" + String(fs.deliveredG, 1) + ",";
+  j += "\"alarm\":" + jstr(alarmText(fs.alarm)) + ",";
+  j += "\"last\":" + jstr(getResult()) + ",";
+  j += "\"scale\":" + String(scaleUsable() ? "true" : "false") + ",\"bowl\":" + String(scale.bowlG, 1) + ",";
+  j += "\"sensor\":" + String(sensor.present && sensor.magnetOk ? "true" : "false") + ",\"angle\":" + String(sensorAngle360(), 1) + ",";
+  j += "\"today\":" + String(day.givenG, 1) + ",\"limit\":" + String(cfg.dailyMaxG, 0) + ",";
+  j += "\"next\":" + (nm >= 0 ? jstr(two(cfg.meals[nm].hour) + ":" + two(cfg.meals[nm].minute)) : String("null")) + ",";
+  j += "\"nextIn\":" + String(nm >= 0 ? mins : -1) + ",";
+  j += "\"wifi\":" + jstr(wifiState == WIFI_AP_ON ? "hotspot" : "home") + ",\"ip\":" + jstr(wifiState == WIFI_AP_ON ? "192.168.4.1" : WiFi.localIP().toString()) + ",";
+  j += "\"ssid\":" + jstr(cfg.wifiSsid) + ",";
+  j += "\"set\":{\"limit\":" + String(cfg.dailyMaxG, 0) + ",\"maxbowl\":" + String(cfg.maxInBowlG, 0) + ",\"gpt\":" + String(cfg.gramsPerTurn, 2) +
+       ",\"inflight\":" + String(cfg.inFlightG, 1) + ",\"rpm\":" + String(cfg.rpm, 0) + ",\"back\":" + String(cfg.backTurn, 2) +
+       ",\"usescale\":" + String(cfg.useScale ? "true" : "false") + ",\"screen\":" + String(cfg.screenOffS) + "},";
+  j += "\"meals\":[";
+  for (int i = 0; i < MAX_MEALS; i++) {
+    const Meal& m = cfg.meals[i];
+    if (i) j += ",";
+    j += "{\"on\":" + String(m.on ? "true" : "false") + ",\"t\":\"" + two(m.hour) + ":" + two(m.minute) + "\",\"g\":" + String(m.grams, 0) + "}";
+  }
+  j += "]}";
+  sendJson(j);
+}
+
+void apiLog() {
+  String j = "{\"log\":[";
+  bool first = true;
+  xSemaphoreTake(textMutex, portMAX_DELAY);
+  for (int i = 1; i <= LOG_SIZE; i++) {
+    const String& e = logLines[(logHead - i + LOG_SIZE) % LOG_SIZE];
+    if (!e.length()) continue;
+    if (!first) j += ",";
+    j += jstr(e); first = false;
+  }
+  xSemaphoreGive(textMutex);
+  sendJson(j + "]}");
+}
+
+void apiFeed() {
+  float g = argF("g", cfg.meals[0].grams);
+  if (fs.busy) return fail("Already feeding");
+  if (!requestFeed(constrain(g, 1.0f, 100.0f), 2)) return fail("Could not start");
+  ok("Feeding " + String(g, 0) + " g");
+}
+
+void apiMeals() {
+  for (int i = 0; i < MAX_MEALS; i++) {
+    String n = String(i);
+    if (!server.hasArg("t" + n)) continue;
+    Meal& m = cfg.meals[i];
+    m.on = server.arg("e" + n) == "1";
+    String t = server.arg("t" + n);
+    if (t.length() >= 5) { m.hour = constrain(t.substring(0, 2).toInt(), 0, 23); m.minute = constrain(t.substring(3, 5).toInt(), 0, 59); }
+    if (server.hasArg("g" + n)) m.grams = constrain(server.arg("g" + n).toFloat(), 1.0f, 100.0f);
+  }
+  saveSettings();
+  logEvent("Meal times saved");
+  ok("Saved");
+}
+
+void apiSettings() {
+  cfg.dailyMaxG    = constrain(argF("limit", cfg.dailyMaxG), 5.0f, 500.0f);
+  cfg.maxInBowlG   = constrain(argF("maxbowl", cfg.maxInBowlG), 0.0f, 300.0f);
+  cfg.gramsPerTurn = constrain(argF("gpt", cfg.gramsPerTurn), 0.5f, 40.0f);
+  cfg.inFlightG    = constrain(argF("inflight", cfg.inFlightG), 0.0f, 10.0f);
+  cfg.rpm          = constrain(argF("rpm", cfg.rpm), 10.0f, 120.0f);
+  cfg.backTurn     = constrain(argF("back", cfg.backTurn), 0.0f, 0.5f);
+  cfg.screenOffS   = (uint8_t)constrain(argF("screen", cfg.screenOffS), 10.0f, 250.0f);
+  if (server.hasArg("usescale")) cfg.useScale = server.arg("usescale") == "1";
+  saveSettings();
+  logEvent("Settings saved");
+  ok("Saved");
+}
+
+void apiTare()     { if (fs.busy) return fail("Feeding"); scaleTare() ? ok("Bowl set to 0 g") : fail("Scale not found"); }
+void apiScaleCal() {
+  if (fs.busy) return fail("Feeding");
+  float w = argF("w", 0);
+  scaleCalibrate(w) ? ok("Scale calibrated") : fail("Put the weight in the bowl first (tare the empty bowl before)");
+}
+void apiJog() {
+  if (fs.busy) return fail("Feeding");
+  bool fwd = server.arg("d") != "b";
+  jogBusy = true;                                  // a scheduled feed waits until this test turn is done
+  sensorCheck();
+  MoveResult r = augerMove(fwd ? 1.0f : -1.0f, cfg.rpm);
+  jogBusy = false;
+  String msg = String(fwd ? "Test turn forward" : "Test turn back") + (r == MOVE_STALL ? ": STUCK" : ": ok");
+  logEvent(msg); ok(msg);
+}
+void apiStop()  { abortMove = true; ok("Stopping"); }
+void apiClear() { fs.alarm = ALARM_NONE; logEvent("Alarm cleared"); ok("Cleared"); }
+void apiTime() {
+  long e = server.arg("epoch").toInt();
+  if (e < 1704067200) return fail("Bad time");
+  struct timeval tv = { (time_t)e, 0 };
+  settimeofday(&tv, nullptr);
+  rtcFromClock();
+  logEvent("Clock set from the phone");
+  ok("Clock set");
+}
+void apiWifi() {
+  if (server.hasArg("ssid")) strlcpy(cfg.wifiSsid, server.arg("ssid").c_str(), sizeof(cfg.wifiSsid));
+  if (server.hasArg("pass")) strlcpy(cfg.wifiPass, server.arg("pass").c_str(), sizeof(cfg.wifiPass));
+  if (server.hasArg("ap") && server.arg("ap").length() >= 8) strlcpy(cfg.apPass, server.arg("ap").c_str(), sizeof(cfg.apPass));
+  saveSettings();
+  ok("Saved. Reconnecting...");
+  delay(300);
+  wifiOff(); wifiOn();
+}
+void apiWifiOff() { ok("Wi-Fi off"); delay(300); wifiOff(); }
+
+void webInit() {
+  server.on("/", HTTP_GET, []() { wifiLastUseMs = millis(); server.send_P(200, "text/html", WEB_PAGE); });
+  server.on("/api/status",   HTTP_GET,  apiStatus);
+  server.on("/api/log",      HTTP_GET,  apiLog);
+  server.on("/api/feed",     HTTP_POST, apiFeed);
+  server.on("/api/stop",     HTTP_POST, apiStop);
+  server.on("/api/meals",    HTTP_POST, apiMeals);
+  server.on("/api/settings", HTTP_POST, apiSettings);
+  server.on("/api/tare",     HTTP_POST, apiTare);
+  server.on("/api/scalecal", HTTP_POST, apiScaleCal);
+  server.on("/api/jog",      HTTP_POST, apiJog);
+  server.on("/api/clear",    HTTP_POST, apiClear);
+  server.on("/api/time",     HTTP_POST, apiTime);
+  server.on("/api/wifi",     HTTP_POST, apiWifi);
+  server.on("/api/wifioff",  HTTP_POST, apiWifiOff);
+  server.onNotFound([]() { server.send(404, "text/plain", "Not found"); });
+  server.begin();
+}
