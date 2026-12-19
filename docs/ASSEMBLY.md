@@ -18,7 +18,9 @@ All screws are M3. Pan or round heads work best. Buy about 20 % spare.
 | M3 x 6 | 4 | electronics box: bottom plate (2 per side, from outside) |
 | M3 x 8 + nut | 4 + 4 | OLED in the box's right side wall |
 | M3 x 6 | 4 | optional: tank extender to the tank 2, lid to the extender 2 |
-| about 16 mm wood screws | 10 | stand ears into the plywood 8, electronics box ears 2 |
+| about 16 mm wood screws | 12 | stand ears into the riser 8, electronics box ears 2, load cell block 2 |
+| about 4 x 40 mm wood screws | 2 | stop screws under the bowl plate |
+| M5 x 12 / M4 x 16 flat-head | 2 / 2 | load cell: block / bowl plate |
 | M3 x 8 set screw + nut | 1 + 1 | auger hub on the motor shaft |
 
 ## Order
@@ -36,9 +38,9 @@ All screws are M3. Pan or round heads work best. Buy about 20 % spare.
 11. **Electronics box:**
     1. Screw the bottom plate (with the clock and the buck converter on it) into the box.
     2. Fit the box in place of the stand's small rear door, using the same 4 holes, with screw + nut.
-    3. Screw the box's 2 ears into the plywood (wood screws).
+    3. Screw the box's 2 ears into the riser (wood screws).
 12. Fix the Veroboard on the tray with double-sided foam tape, then slide the **back panel + tray** into the box. The board's front end goes through the door opening into the stand. Fix the panel with 4 side screws.
-13. Screw the stand's ears into the **plywood** base.
+13. Screw the stand's ears into the **wooden base** (riser). Then fit the load cell, the bowl plate and the stop screws: see [WOODEN_BASE.md](WOODEN_BASE.md).
 
 ## Fits to know
 - Tank neck in the barrel's socket: 0.3 mm each side. If it binds, sand the two flat sides of the neck lightly.
