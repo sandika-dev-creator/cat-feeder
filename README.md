@@ -79,7 +79,8 @@ docs/                 guides and pictures
 | [docs/ELECTRONICS.md](docs/ELECTRONICS.md) | Parts list, wiring diagram, ESP32 pins, Veroboard layout, soldering steps, power-up |
 | [docs/ASSEMBLY.md](docs/ASSEMBLY.md) | Screws and the order to put everything together |
 | [docs/WOODEN_BASE.md](docs/WOODEN_BASE.md) | The two-level wooden base (sizes in inches) and how the load cell goes together |
-| [firmware/README.md](firmware/README.md) | Which sketch does what, and how to flash it |
+| [firmware/GUIDE.md](firmware/GUIDE.md) | The full firmware guide: install, test, calibrate, daily use, how the logic works, web API, troubleshooting |
+| [firmware/README.md](firmware/README.md) | Which sketch does what |
 
 ## Electronics at a glance
 
@@ -94,6 +95,14 @@ The electronics live on a **Veroboard (stripboard), 27 x 20 holes**. It lies on 
 | Component side | Copper side (cuts) |
 |---|---|
 | ![Veroboard component side](docs/images/veroboard_component_side.png) | ![Veroboard copper side](docs/images/veroboard_copper_side.png) |
+
+## The web page
+
+Press the feeder's button once and open **http://catfeeder.local** (or the IP address on the OLED). Without home Wi-Fi the feeder makes its own hotspot, **CatFeeder**.
+
+<img src="docs/images/web_page.png" width="320" alt="The feeder's web page">
+
+Feed now, meal times, the bowl's weight, today's total, a diary of meals, scale calibration, an auger test and the Wi-Fi settings. The page works without the internet.
 
 ## Editing the design
 
@@ -116,7 +125,8 @@ All screw holes are 3.0 mm, for M3 screws.
 - [x] Electronics box: fuse holder, power rocker, mode button and DC socket on the back panel, OLED in the right side wall
 - [x] 1.6 mm lid and 40 mm tank extender (+0.5 litre), checked against the printed tank
 - [x] Whole assembly clash-checked: 24 parts, no overlaps; the back panel and board slide out freely
-- [ ] Firmware update for the new board: TMC2209 pins, DS1302 clock, OLED, mode button with Wi-Fi on/off
+- [x] Firmware v2 for the new board: weighed portions, jam detection and release with the AS5600, DS1302 clock, OLED, mode button with Wi-Fi on demand, web page ([firmware/GUIDE.md](firmware/GUIDE.md))
+- [ ] First run of firmware v2 on the real feeder
 - [x] Two-level wooden base and load cell mount under the bowl, clash-checked with the whole feeder
 
 ## Safety
