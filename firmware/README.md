@@ -1,30 +1,17 @@
 # Firmware
 
-Arduino sketches for the ESP32. In the Arduino IDE, use the board **"ESP32 Dev Module"** and set the Serial Monitor to 115200 baud.
+**Start with [GUIDE.md](GUIDE.md).** It covers installing, testing every part, calibration, daily use,
+how the logic works, all settings, the web API, troubleshooting, and notes for the next developer.
 
-| Sketch | What it does |
+| Folder | What it is |
 |---|---|
-| `cat_feeder_a4988/` | The feeder program. Schedule of up to 4 meals, 1 turn forward + 1/4 turn back pattern, soft start and stop, a web page (feed now, schedule, portion, calibration), feed button, daily limit, settings kept in flash. Optional HX711 scale (`USE_SCALE 1`). |
-| `a4988_as5600_motor_test/` | Bench test: turns the auger and prints the AS5600 angle and the measured speed live. |
-| `a4988_motor_test/` | Simple motor test from the Serial Monitor. |
-| `esp32_board_test/` | Checks a bare ESP32 board: chip info, LED, pins, Wi-Fi scan, and a small test hotspot for a phone. |
+| [`cat_feeder_v2/`](cat_feeder_v2) | **The feeder program** for the Veroboard v5 (TMC2209, AS5600, HX711, DS1302, OLED, mode button). Schedule, weighed portions, jam detection and release, tank-empty warning, daily limit, Wi-Fi on demand, web page, updates over Wi-Fi. |
+| [`hardware_test_v2/`](hardware_test_v2) | **Test sketch**: checks each part on its own from the Serial Monitor (I2C, angle sensor, motor, load cell, clock, OLED, button). Run it first. |
+| [`web/index.html`](web/index.html) | The web page's readable source. Opened from disk it runs in demo mode. Its copy inside the firmware is `cat_feeder_v2/web_page.h`. |
+| `cat_feeder_a4988/` | Old program for the first A4988 test wiring (old pins). Kept for reference only. |
+| `a4988_as5600_motor_test/`, `a4988_motor_test/`, `esp32_board_test/` | Old bench tests from the A4988 stage. |
 
-## Before you flash the feeder sketch
-Open `cat_feeder_a4988.ino` and set:
-- `WIFI_SSID` and `WIFI_PASS` (your own Wi-Fi). Never commit your real password.
-- `TZ_OFFSET` for your time zone (set to Sri Lanka, UTC+5:30).
-- `DIR_FORWARD`: flip it if food moves the wrong way.
+Libraries for v2: **FastAccelStepper** (gin66), **HX711** (Bogdan Necula), **Adafruit SSD1306** + **Adafruit GFX**.
+Board: **ESP32 Dev Module**, partition scheme **Default 4MB with spiffs**.
 
-## Pin update needed for the new board
-These sketches were written for the first test wiring with an A4988 driver. The TMC2209 in standalone mode uses the same STEP/DIR/EN signals, so the code works once the pins match the new Veroboard:
-
-| Signal | Old pin | New board pin |
-|---|---|---|
-| STEP / DIR / EN | 25 / 26 / 27 | **18 / 5 / 23** |
-| Microstepping | 1/16 (`MICROSTEPS = 16`) | **1/8** (`MICROSTEPS = 8`) |
-| HX711 DT / SCK | 18 / 19 | **4 / 15** |
-| Button | 33 | **13** (mode button) |
-| I2C SDA / SCL (AS5600, OLED) | 21 / 22 | **16 / 17** (`Wire.begin(16, 17)`) |
-| Clock | DS3231 (I2C) | **DS1302: CLK 32, DAT 33, RST 25** |
-
-Still to add: DS1302 clock support, OLED status screen, and the mode button that turns Wi-Fi on (with an auto-off timer) for manual control and over-the-air updates.
+Never put your real Wi-Fi password in the code: type it on the feeder's web page (it is stored only inside the feeder).
