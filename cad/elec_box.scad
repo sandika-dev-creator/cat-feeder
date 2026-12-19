@@ -1,24 +1,36 @@
-// ELECTRONICS BOX v2 (2026-12-17): small and low, behind the stand. Nothing else changes:
+// ELECTRONICS BOX v3 (2026-12-19): small and low, behind the stand. Nothing else changes:
 // your stand, posts, tray, motor plate and motor stay exactly as they are.
 //  - Take off the stand's small rear door. The box's front plate goes on in its place, with the SAME 4 screw holes
 //    (M3 screw + nut, like the door), plus 2 ears screwed into the plywood.
-//  - Back panel (12 V socket, button, vents, name) comes off with 4 side screws. A flat tray is fixed to it.
+//  - Back panel: fuse holder + vents (top), power rocker + mode button (middle), DC socket + name (bottom, under the tray).
+//    It comes off with 4 side screws. A flat tray is fixed to it.
 //    The Veroboard (24 x 20 holes, about 61 x 51 mm) lies flat on the tray; its front end reaches a little through the
-//    old door opening into the stand. Pull the panel and the whole board slides out. ESP32 USB: slot in the right side wall.
+//    old door opening into the stand. Pull the panel and the whole board slides out.
+//    Seen from behind (facing the back panel): OLED window in the RIGHT side wall (+y). Left wall: vents only.
 //    The DS1302 clock is mounted separately and wired to the board's 5-pin terminal.
 // Units mm, same coordinates as the feeder (x to the back, z up). Box printed upside down (top on the bed).
 include <revised/feeder_grinder9.scad>
 
 output = "assembly"; // [assembly, box_print, panel_print, plate_print, box_asm, panel_asm, plate_asm]
 
-sock_d = 12.5;                 // 12 V DC socket hole: MEASURE your socket's threaded part and put that + 0.3 here
-sw_d   = 6.3;                  // power switch hole (MTS-101 mini toggle, 6 mm thread)
-btn_d  = 12;                   // mode button hole
+// ---- parts on the back panel (tronic.lk codes). MEASURE yours and change these numbers if needed ----
+fuse_d  = 12.3;  fuse_y = -10;  fuse_z = -61;    // PR0005 panel fuse holder 5x20 (round hole); its body runs above the board
+rock_w  = 13.2;  rock_h = 8.7;                   // BU0028 mini rocker (front 15 x 10.5, body 13 x 8.5): rectangular hole
+rock_y  = -13;   rock_z = -80;
+btn_d   = 7.2;   btn_y  = 12;   btn_z  = -80;    // BU0134 small 9 mm momentary mode button: 7 mm threaded neck + nut (MEASURE the neck)
+sock_d  = 12.0;  sock_y = 14;   sock_z = -105;   // CN0033 DC-022 socket: low, under the tray (keep the bottom plate's back-right corner free)
+// ---- OLED 0.96" (SSD1306, I2C, 4 pins) in the right side wall ----
+oled_w   = 27;    oled_h = 27;            // DM0029 board, 27 x 27 mm (x along the wall, z up)
+oled_cx  = 34.5;  oled_cz = -59.5;        // centre of the board on the wall (high, so the ESP32 slides out under it)
+oled_hx  = 23;    oled_hz = 23;           // the OLED's 4 corner holes, centre to centre: 4 x M3 holes in the wall
+win_w    = 24;    win_h  = 13;            // the window you look through
+win_dz   = 1.0;                           // window centre above the board centre (the screen sits nearer the pin header)
+
 
 bx0    = body_r + 0.2;        // box front face, 0.2 off the stand's back wall
-x_bb   = 46;                   // back of the box (motor ends at 44); the panel adds 2 mm
+x_bb   = 56;                   // back of the box (motor ends at 44); the panel adds 2 mm
 by     = 31;                   // half width: the flat part of the stand's back wall
-bx_top     = -50;                  // top of the box (the post screws' heads under the tongue are at about -44.6)
+bx_top     = -44;                  // top of the box: just under the stand's tongue (-41.6); 2 holes let the post screws' heads through
 rb     = 4;                    // back corners
 fp_t   = 2.0;                  // front plate
 pan_t  = 2.0;
@@ -27,16 +39,14 @@ door_zb = z_dm - door_oz;      // -97 / -67: the stand's rear-door opening
 door_zt = z_dm + door_oz;
 bw_win  = door_oy + 0.5;        // window in the front plate: a little bigger than the door opening
 tr_y   = 26.7;                 // tray half width (opening is 27)
-tr_z0  = door_zb + 0.1;        // tray floor underside: slides over the opening's bottom edge
-tr_ft  = 1.6;
-so_h   = 4;                    // spacers: board bottom 5.6 mm above the tray's underside
-b_x0   = x_bb - 14;            // board back edge (32): 14 mm of room behind it for the socket / switch / fuse wires
+tr_z0  = z_board + 20;        // tray underside: 20 mm above the box bottom (sits 2.3 mm above the stand opening edge)
+tr_ft  = 2.0;                  // plain tray plate thickness
+b_x0   = 32;                   // board back edge: 24 mm of room behind it for the panel parts and their wires
 b_len  = 24*2.54;              // 61
 tr_x0  = b_x0 - b_len - 1.8;   // tray front lip
 function hx(c) = b_x0 - 1.27 - 2.54*c;     // board hole (column c, 0 = back) -> x
 function hy(r) = 25.4 - 1.27 - 2.54*r;     // board hole (strip r, 0 = A)   -> y
-so_pts = [[3, 0], [3, 19], [17, 0], [20, 19]];   // holes on the empty edge strips A and T: nothing connected there
-pscr   = [-100, -60];          // panel screws: heights
+function pscr(s) = s > 0 ? [-100, -90] : [-100, -60];   // panel screws: heights (right side stays below the OLED)
 ear_x  = 30;
 
 module plan_b(i) hull() {
@@ -62,29 +72,28 @@ module elec_box() difference() {
     for (s = [-1, 1]) box(body_r - 0.5, body_r + 5.6, s > 0 ? 26 : -32, s > 0 ? 32 : -26, z_board - 1, z_board + 11);   // room for the stand's back ears + screw heads
     for (y = [-24, 24], t = [-1, 1]) translate([bx0 - 1, y, z_dm + t*dscr_z]) rotate([0, 90, 0]) cylinder(d=3.0, h=fp_t + 2, $fn=24);   // the old door's 4 screw holes
     for (s = [-1, 1]) translate([ear_x, s*(by + 4), z_board - 1]) cylinder(d=3.0, h=14, $fn=24);
-    for (s = [-1, 1], z = pscr) translate([43, s*by, z]) rotate([90, 0, 0]) cylinder(d=3.0, h=6, center=true, $fn=24);
-    for (s = [-1, 1], i = [0 : 2]) box(10 + i*8, 14 + i*8, s > 0 ? by - 3 : -by - 1, s > 0 ? by + 1 : -by + 3, -60, -54);   // vents, high
-    box(2, 19, -by - 1, -by + 3, -86, -70);                                                  // ESP32 USB cable (right side wall)
+    for (s = [-1, 1]) for (z = pscr(s)) translate([x_bb - 3, s*by, z]) rotate([90, 0, 0]) cylinder(d=3.0, h=6, center=true, $fn=24);
+    for (s = [-1, 1], i = [0 : 2]) box(2 + i*7, 5 + i*7, s > 0 ? by - 3 : -by - 1, s > 0 ? by + 1 : -by + 3, -60, -54);   // vents, high
+    for (s = [-1, 1]) translate([post_x, s*post_y, bx_top - hw - 1]) cylinder(d=9, h=hw + 2, $fn=36);   // the motor posts' screw heads (and screwdriver access)
+    box(oled_cx - win_w/2, oled_cx + win_w/2, by - 3, by + 1, oled_cz + win_dz - win_h/2, oled_cz + win_dz + win_h/2);   // OLED window (RIGHT side wall)
+    for (i = [-1, 1], k = [-1, 1]) translate([oled_cx + i*oled_hx/2, by + 1, oled_cz + k*oled_hz/2]) rotate([90, 0, 0]) cylinder(d=3.0, h=hw + 2, $fn=24);   // OLED: 4 x M3 holes
     for (s = [-1, 1], x = tab_x) translate([x, s*by, tab_z]) rotate([90, 0, 0]) cylinder(d=3.0, h=6, center=true, $fn=24);   // bottom plate's 4 screws
 }
 
 module panel() difference() {
     union() {
         box(x_bb, x_bb + pan_t, -by, by, z_board, bx_top);
-        for (s = [-1, 1]) box(40, x_bb + 0.01, s > 0 ? pf_y : -(by - hw - 0.1), s > 0 ? by - hw - 0.1 : -pf_y, z_board + 2, bx_top - hw - 0.2);
-        // the tray: floor, low side rails (the board's edges rest on them), front lip, 4 spacers
+        for (s = [-1, 1]) box(x_bb - 6, x_bb + 0.01, s > 0 ? pf_y : -(by - hw - 0.1), s > 0 ? by - hw - 0.1 : -pf_y, z_board + 2, s > 0 ? -84 : bx_top - hw - 0.2);
+        // the tray: one plain flat plate, nothing on it (cut and fix the board as you like)
         box(tr_x0, x_bb + 0.01, -tr_y, tr_y, tr_z0, tr_z0 + tr_ft);
-        for (s = [-1, 1]) box(tr_x0, x_bb + 0.01, s > 0 ? tr_y - 1.6 : -tr_y, s > 0 ? tr_y : -tr_y + 1.6, tr_z0, tr_z0 + tr_ft + so_h);
-        box(tr_x0, tr_x0 + 1.6, -tr_y, tr_y, tr_z0, tr_z0 + tr_ft + so_h + 2);
-        for (p = so_pts) translate([hx(p[0]), hy(p[1]), tr_z0]) cylinder(d=5, h=tr_ft + so_h, $fn=24);   // d5: stays inside the tray's width
     }
-    for (p = so_pts) translate([hx(p[0]), hy(p[1]), tr_z0 - 1]) cylinder(d=3.0, h=tr_ft + so_h + 2, $fn=24);
-    for (s = [-1, 1], z = pscr) translate([43, s*by, z]) rotate([90, 0, 0]) cylinder(d=3.0, h=12, center=true, $fn=24);
-    translate([x_bb - 1, 17, -61]) rotate([0, 90, 0]) cylinder(d=sock_d, h=pan_t + 2, $fn=48);   // 12 V socket
-    translate([x_bb - 1, 0, -61]) rotate([0, 90, 0]) cylinder(d=sw_d, h=pan_t + 2, $fn=32);      // power switch
-    translate([x_bb - 1, -17, -61]) rotate([0, 90, 0]) cylinder(d=btn_d, h=pan_t + 2, $fn=40);   // mode button
-    for (y = [-12, -6, 6, 12]) box(x_bb - 1, x_bb + pan_t + 1, y - 0.75, y + 0.75, -78, -70);      // vents
-    translate([x_bb + pan_t - name_depth, 0, -84]) rotate([90, 0, 90]) linear_extrude(name_depth + 0.1)
+    for (s = [-1, 1]) for (z = pscr(s)) translate([x_bb - 3, s*by, z]) rotate([90, 0, 0]) cylinder(d=3.0, h=12, center=true, $fn=24);
+    translate([x_bb - 1, fuse_y, fuse_z]) rotate([0, 90, 0]) cylinder(d=fuse_d, h=pan_t + 2, $fn=48);  // fuse holder
+    for (z = [-64, -60, -56]) box(x_bb - 1, x_bb + pan_t + 1, 6, 23, z - 0.8, z + 0.8);              // vents
+    box(x_bb - 1, x_bb + pan_t + 1, rock_y - rock_w/2, rock_y + rock_w/2, rock_z - rock_h/2, rock_z + rock_h/2);   // power rocker switch
+    translate([x_bb - 1, btn_y, btn_z]) rotate([0, 90, 0]) cylinder(d=btn_d, h=pan_t + 2, $fn=40);     // mode button
+    translate([x_bb - 1, sock_y, sock_z]) rotate([0, 90, 0]) cylinder(d=sock_d, h=pan_t + 2, $fn=48);  // 12 V socket
+    translate([x_bb + pan_t - name_depth, -12, -105]) rotate([90, 0, 90]) linear_extrude(name_depth + 0.1)
         text(name_text, size=door_name_size, font="Liberation Sans:style=Bold", halign="center", valign="center");
 }
 
@@ -95,7 +104,7 @@ pl_t   = 2.0;
 pl_y   = 29.1;                                  // box inside is 29.4
 pl_x0  = bx0 + fp_t + 0.3;
 pl_x1  = x_bb - 0.4;
-tab_x  = [8, 34];
+tab_x  = [8, 44];
 tab_z  = z_board + 6;                           // screw height
 module bottom_plate() difference() {
     union() {
