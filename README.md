@@ -1,137 +1,249 @@
-# Cat Feeder
+<div align="center">
 
-A DIY automatic cat feeder built around a 3D-printed auger (screw conveyor) driven by a NEMA 17 stepper motor and an ESP32.
-It feeds dry kibble on a schedule, can weigh the food in the bowl, and is designed to be printed by a print service and built with simple tools.
+# Rezukhie's Cat Feeder
 
-![Cat feeder, front view](docs/images/feeder_front.png)
+**A DIY automatic cat feeder with a 3D-printed auger, a load cell that weighs every meal, jam detection and a phone page.**
+Built around an ESP32, a NEMA 17 stepper and a TMC2209 driver. Designed in OpenSCAD, printed by a print service, and assembled with simple tools.
 
-| Side view | Cut-away: the auger inside the barrel |
-|---|---|
-| ![Side view](docs/images/feeder_side.png) | ![Cut-away](docs/images/feeder_cutaway.png) |
+![ESP32](https://img.shields.io/badge/ESP32-Arduino-00979D?logo=arduino&logoColor=white)
+![OpenSCAD](https://img.shields.io/badge/CAD-OpenSCAD-F9D72C)
+![3D printed](https://img.shields.io/badge/parts-3D%20printed%20PLA-orange)
+![Status](https://img.shields.io/badge/status-building-yellow)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
+<img src="docs/images/feeder_on_wooden_base_top.png" width="620" alt="The cat feeder on its wooden base">
+
+</div>
 
 ---
 
-## On its wooden base
+## Contents
 
-The feeder stands on a two-level wooden base. The bowl sits 1-1/2" lower, on a load cell, so it can weigh every meal.
+- [What it does](#what-it-does)
+- [Gallery](#gallery)
+- [How it works](#how-it-works)
+- [The phone page](#the-phone-page)
+- [Build it](#build-it)
+- [What you need](#what-you-need)
+- [Electronics](#electronics)
+- [Wooden base and load cell](#wooden-base-and-load-cell)
+- [Firmware](#firmware)
+- [Repository layout](#repository-layout)
+- [Changing the design](#changing-the-design)
+- [Project status](#project-status)
+- [Safety](#safety)
+- [License](#license)
 
-| Front | Back (electronics box) |
+---
+
+## What it does
+
+| | |
 |---|---|
-| ![On the wooden base, front](docs/images/feeder_on_wooden_base_front.png) | ![On the wooden base, back](docs/images/feeder_on_wooden_base_back.png) |
+| **Feeds on a schedule** | Up to 6 meals a day, each with its own time and amount |
+| **Weighs every meal** | A load cell under the bowl stops the auger when the portion has arrived |
+| **Frees jams by itself** | A magnetic angle sensor on the auger notices when it stops turning; the feeder backs off and retries slowly |
+| **Warns you** | Jammed auger, empty tank, bowl lifted off, meal skipped because the bowl was still full |
+| **Tracks eating** | Logs how many grams the cat ate between meals |
+| **Kitten-proof** | Feeding by hand needs a 3-second press; the power switch is a rocker, not a toggle |
+| **Wi-Fi only when you want it** | One press turns Wi-Fi on for 15 minutes; otherwise it is off (cooler, safer) |
+| **Keeps time without internet** | A DS1302 clock with a coin cell; set from the internet or your phone |
+| **Survives power cuts** | Settings and today's total are kept; a meal is never given twice |
+| **Holds about 1.5 litres** | 1 litre tank + a 40 mm extender |
 
-| Base, top view (inches) | Base, side view |
+## Gallery
+
+| Front | Back, with the electronics box |
 |---|---|
-| ![Wooden base top view](docs/images/base_top_view.png) | ![Wooden base side view](docs/images/base_side_view.png) |
+| ![Front](docs/images/feeder_on_wooden_base_front.png) | ![Back](docs/images/feeder_on_wooden_base_back.png) |
 
-Sizes, cutting list and the load cell steps: [docs/WOODEN_BASE.md](docs/WOODEN_BASE.md).
+| Inside: the auger in its barrel | Electronics box | Tank extender and lid |
+|---|---|---|
+| ![Cut-away](docs/images/feeder_cutaway.png) | ![Electronics box](docs/images/electronics_box.png) | ![Tank extender and lid](docs/images/tank_extender_and_lid.png) |
 
 ## How it works
 
-1. Kibble sits in the **tank** on top (about 1 litre, or about 1.5 litres with the 40 mm **tank extender**).
-2. It falls into the **barrel**, where a printed **auger** turns slowly.
-3. Each turn pushes a small, repeatable amount of food forward. It turns 1 turn forward, then 1/4 turn back, which frees stuck kibble.
-4. The food drops through the **slider** (a chute) into the **bowl**.
-5. An **AS5600 magnetic sensor** on the end cap measures how far the auger really turned.
-6. A **load cell + HX711** weighs the bowl, so the feeder knows how much food actually came out.
-7. A **DS1302 clock** keeps time without Wi-Fi. Wi-Fi is only switched on with the **mode button**, which keeps the ESP32 cool.
-8. A small **OLED** in the side of the electronics box shows the status.
+1. Kibble waits in the **tank** on top.
+2. It falls into the **barrel**, where a printed **auger** (a screw) turns slowly.
+3. The auger moves in pulses: **1 turn forward, 1/4 turn back**. The step back loosens kibble that tries to pack.
+4. The food drops down the **slider** (a chute) into the **bowl**.
+5. The **load cell** under the bowl weighs it. When the portion has arrived, the auger stops.
+6. The **AS5600** sensor reads a magnet on the end of the auger. If the auger falls 40° behind the motor, something is stuck:
+   the feeder turns back half a turn and tries again slowly (a stepper is strongest at low speed). After 3 tries it raises a **jam alarm**.
+7. If the auger turned freely but almost nothing arrived, the **tank is empty**.
+8. Every weighed meal teaches the feeder how many grams one turn gives, so it still feeds accurately if the scale is switched off.
 
-## Main parts
+```mermaid
+flowchart LR
+  A[Meal time] --> B{Daily limit OK?<br/>Bowl on the plate?<br/>Bowl not still full?}
+  B -- no --> S[Skip and log it]
+  B -- yes --> P[Pulse: 1 turn forward,<br/>1/4 turn back]
+  P --> J{Auger stuck?}
+  J -- yes --> R[Back 1/2 turn,<br/>retry slowly, 3 x]
+  R -- still stuck --> AL[Jam alarm]
+  R -- freed --> W
+  J -- no --> W{Enough food<br/>in the bowl?}
+  W -- no --> P
+  W -- yes --> D[Weigh, log,<br/>learn grams per turn]
+```
 
-| Part | What it does |
+## The phone page
+
+Press the feeder's button once and open **http://catfeeder.local** (or the address shown on the screen).
+With no home Wi-Fi in reach, the feeder makes its own hotspot, **CatFeeder**, and the page is at http://192.168.4.1. It needs no internet.
+
+| Home | Feeding, and a jam alarm | Settings |
+|---|---|---|
+| <img src="docs/images/web_page.png" width="260" alt="Home"> | <img src="docs/images/web_feeding_alarm.png" width="420" alt="Feeding and alarm"> | <img src="docs/images/web_settings.png" width="260" alt="Settings"> |
+
+A drawn cat tells you what's going on: it swishes its tail, bobs its head while food falls, sleeps at night, and looks worried when there's an alarm.
+The page has: feed now, meal times, the bowl's weight, today's total, a diary of meals, scale calibration, an auger test, feeding settings and Wi-Fi.
+
+## Build it
+
+| Step | What | Guide |
+|---|---|---|
+| 1 | Print the parts (all in print orientation, almost no supports) | [docs/PRINTING.md](docs/PRINTING.md) |
+| 2 | Build the Veroboard and the junction board | [docs/ELECTRONICS.md](docs/ELECTRONICS.md) |
+| 3 | Make the wooden base (sizes in inches) and fit the load cell | [docs/WOODEN_BASE.md](docs/WOODEN_BASE.md) |
+| 4 | Put it all together | [docs/ASSEMBLY.md](docs/ASSEMBLY.md) |
+| 5 | Test every part, flash the firmware, calibrate the scale | [firmware/GUIDE.md](firmware/GUIDE.md) |
+
+## What you need
+
+**Printed** (PLA, about 0.2 mm layers): head, stand, tank, tank extender, lid, front cap, floor plate, slider, patch, motor tray and posts,
+auger, barrel, motor plate, end cap, electronics box (box, back panel, bottom plate), load cell block and spacer.
+Sizes, walls and weights: [docs/PRINTING.md](docs/PRINTING.md).
+
+**Electronics**
+
+| Part | Notes |
 |---|---|
-| ESP32 DevKit (30-pin) | The brain: schedule, motor control, sensors, Wi-Fi |
-| TMC2209 stepper driver | Drives the NEMA 17 quietly (1/8 microstepping, STEP/DIR mode) |
-| NEMA 17 stepper motor | Turns the auger |
-| AS5600 magnetic encoder | Measures the auger's real rotation |
-| Load cell + HX711 | Weighs the food in the bowl |
-| DS1302 clock module | Keeps the time without the internet |
-| MP1584 buck converter | 12 V to 5 V for the ESP32 |
-| 0.96" OLED (SSD1306, I2C) | Status display in the side of the electronics box |
-| 12 V 2 A wall adapter | Power |
+| ESP32 DevKit, 30 pin | the brain |
+| TMC2209 driver | quiet stepper driver, 1/8 microstepping |
+| NEMA 17 stepper | turns the auger |
+| AS5600 + diametric magnet | the auger's real angle (jam detection) |
+| Bar load cell 80 x 12.7 mm (5 kg recommended) + HX711 | weighs the bowl |
+| DS1302 clock module + CR2032 | time without internet |
+| MP1584 buck converter | 12 V to 5 V (set to 5.0 V first) |
+| 0.96" OLED, SSD1306, I2C | status screen |
+| Mini rocker switch, 9 mm push button | power and mode |
+| Panel fuse holder + T2A / T2.5A slow-blow glass fuse | protects the 12 V line |
+| DC socket 5.5 x 2.1 mm, panel mount | power in |
+| 12 V 2 A adapter | sealed, approved type |
+| Stripboard, 100 µF 35 V capacitor, female headers, 5 two-way 5 mm screw terminals | the two boards |
 
-The full parts list is in [docs/ELECTRONICS.md](docs/ELECTRONICS.md).
+Full list with where each part goes: [docs/ELECTRONICS.md](docs/ELECTRONICS.md). Screws: [docs/ASSEMBLY.md](docs/ASSEMBLY.md).
+
+**Wood:** 3/4" board (one 14" x 6-3/4" piece and two riser pieces) and a 5" disc of 1/4" plywood. See [docs/WOODEN_BASE.md](docs/WOODEN_BASE.md).
+
+## Electronics
+
+![Wiring diagram](docs/images/wiring.png)
+
+The electronics sit on a **stripboard (Veroboard), 27 x 20 holes**, on a flat tray inside a small printed box behind the stand.
+Take the back panel off and the board slides out with it. The motor, angle sensor and load cell connect through a small **junction board** inside the stand,
+so the head and stand can come apart without unsoldering anything.
+
+| Main board, component side | Main board, copper side (cuts) |
+|---|---|
+| ![Veroboard component side](docs/images/veroboard_component_side.png) | ![Veroboard copper side](docs/images/veroboard_copper_side.png) |
+
+| Junction board, component side | Junction board, copper side |
+|---|---|
+| ![Junction board component side](docs/images/junction_board_component_side.png) | ![Junction board copper side](docs/images/junction_board_copper_side.png) |
+
+Step-by-step soldering pictures, the ESP32 pins and the first power-up: [docs/ELECTRONICS.md](docs/ELECTRONICS.md).
+
+## Wooden base and load cell
+
+The stand and the box sit on a raised riser whose front curves around the bowl. The bowl sits 1-1/2" lower on a load cell, so its rim stays just under the slider.
+
+| Cutting list | Where everything goes |
+|---|---|
+| ![Wood cut list](docs/images/wood_cut_list.png) | ![Marking the board](docs/images/wood_marking.png) |
+
+| How the load cell goes together |
+|---|
+| ![Load cell assembly](docs/images/load_cell_assembly.png) |
+
+All sizes and steps: [docs/WOODEN_BASE.md](docs/WOODEN_BASE.md).
+
+## Firmware
+
+[`firmware/cat_feeder_v2`](firmware/cat_feeder_v2) is the feeder program for the ESP32 (Arduino IDE). [`firmware/hardware_test_v2`](firmware/hardware_test_v2) tests every part on its own first.
+
+| Button | Does |
+|---|---|
+| Short press | screen on, Wi-Fi on for 15 minutes, clears an alarm |
+| Hold 3 seconds | feeds one portion (the screen counts 3, 2, 1) |
+
+- **Libraries:** FastAccelStepper, HX711 (bogde), Adafruit SSD1306 + GFX.
+- **No passwords in the code:** your Wi-Fi name and password are typed on the page and stored only inside the feeder.
+- **Updates over Wi-Fi** from the Arduino IDE while Wi-Fi is on.
+- The full guide covers installing, testing, calibration, how every mechanism works, all settings, the web API and troubleshooting: **[firmware/GUIDE.md](firmware/GUIDE.md)**.
 
 ## Repository layout
 
 ```
-cad/                  OpenSCAD source (edit numbers here, then export STL)
-  revised/            the current feeder design (head, stand, tank, ...)
-  baseline/           the previous version, used only for comparison checks
-  roof_revision.scad  exports the head, front cap, floor plate and slider
-  lid_and_extender.scad  the 1.6 mm lid and the 40 mm tank extender
-  loadcell_mount.scad the load cell block and spacer, and the wooden base (for checks)
-  elec_box.scad       the electronics box, back panel + board tray, bottom plate
-stl/                  print-ready files (already in print orientation)
-  feeder/             head, stand, tank, tank extender, lid, front cap, floor plate, slider, patch, motor tray + posts
-  auger_module/       auger, barrel, motor plate, end cap
-  electronics_box/    box, back panel with board tray, bottom plate
-  load_cell/          block and spacer for the bar load cell
-firmware/             ESP32 Arduino sketches
-docs/                 guides and pictures
+cad/                     OpenSCAD source (change the numbers here, then export STL)
+  revised/               the current feeder design (head, stand, tank ...)
+  baseline/              the previous version, kept for comparison checks
+  roof_revision.scad     exports the head, front cap, floor plate and slider
+  elec_box.scad          electronics box, back panel with board tray, bottom plate
+  lid_and_extender.scad  1.6 mm lid and 40 mm tank extender
+  loadcell_mount.scad    load cell block and spacer, plus the wooden base (for checks)
+stl/                     print-ready files, already in print orientation
+  feeder/  auger_module/  electronics_box/  load_cell/
+firmware/
+  cat_feeder_v2/         the feeder program
+  hardware_test_v2/      test sketch for every part
+  web/index.html         the phone page's source (opens in demo mode from disk)
+  GUIDE.md               the complete firmware guide
+docs/                    PRINTING, ELECTRONICS, WOODEN_BASE, ASSEMBLY, and all pictures
 ```
 
-## Guides
-
-| Guide | What is in it |
-|---|---|
-| [docs/PRINTING.md](docs/PRINTING.md) | Every part: material, colour, walls, infill, supports, weight |
-| [docs/ELECTRONICS.md](docs/ELECTRONICS.md) | Parts list, wiring diagram, ESP32 pins, Veroboard layout, soldering steps, power-up |
-| [docs/ASSEMBLY.md](docs/ASSEMBLY.md) | Screws and the order to put everything together |
-| [docs/WOODEN_BASE.md](docs/WOODEN_BASE.md) | The two-level wooden base (sizes in inches) and how the load cell goes together |
-| [firmware/GUIDE.md](firmware/GUIDE.md) | The full firmware guide: install, test, calibrate, daily use, how the logic works, web API, troubleshooting |
-| [firmware/README.md](firmware/README.md) | Which sketch does what |
-
-## Electronics at a glance
-
-![Wiring diagram](docs/images/wiring.png)
-
-The electronics live on a **Veroboard (stripboard), 27 x 20 holes**. It lies on a flat tray in a small printed box behind the stand. Pull the back panel off and the board slides out with it.
-
-| Electronics box | Tank extender and lid |
-|---|---|
-| ![Electronics box](docs/images/electronics_box.png) | ![Tank extender and lid](docs/images/tank_extender_and_lid.png) |
-
-| Component side | Copper side (cuts) |
-|---|---|
-| ![Veroboard component side](docs/images/veroboard_component_side.png) | ![Veroboard copper side](docs/images/veroboard_copper_side.png) |
-
-## The web page
-
-Press the feeder's button once and open **http://catfeeder.local** (or the IP address on the OLED). Without home Wi-Fi the feeder makes its own hotspot, **CatFeeder**.
-
-<img src="docs/images/web_page.png" width="320" alt="The feeder's web page">
-
-Feed now, meal times, the bowl's weight, today's total, a diary of meals, scale calibration, an auger test and the Wi-Fi settings. The page works without the internet.
-
-## Editing the design
+## Changing the design
 
 1. Install [OpenSCAD](https://openscad.org/).
-2. Open `cad/revised/feeder_grinder9.scad` to see and change the feeder. Every size is a named number near the top of the file.
-3. Export the print files:
-   - `cad/roof_revision.scad` with `output = "head_print"` (or `cap_print`, `floor_print`, `slider_print`)
-   - `cad/elec_box.scad` with `output = "box_print"` (or `panel_print`, `plate_print`)
-   - `cad/lid_and_extender.scad` with `output = "lid_print"` (or `ext_print`)
-   - Then **File > Export > STL**.
+2. Open `cad/revised/feeder_grinder9.scad`. Every size is a named number near the top of the file.
+3. Export print files by setting `output` and using **File > Export > STL**:
+   - `cad/roof_revision.scad`: `head_print`, `cap_print`, `floor_print`, `slider_print`
+   - `cad/elec_box.scad`: `box_print`, `panel_print`, `plate_print`
+   - `cad/lid_and_extender.scad`: `lid_print`, `ext_print`
+   - `cad/loadcell_mount.scad`: `block_print`, `spacer_print`
 
-All screw holes are 3.0 mm, for M3 screws.
+All screw holes are 3.0 mm for M3 screws (load cell bolts: M4 and M5).
 
 ## Project status
 
-- [x] Auger module (auger, barrel, motor plate, end cap) printed and tested
-- [x] Feeder body: head 13 mm longer with room for the AS5600, 1.6 mm roof, 2.0 mm floor plate and slider
-- [x] Electronics box design, clash-checked against every part
-- [x] Veroboard layout (checked: every connection correct, no shorts)
-- [x] Electronics box: fuse holder, power rocker, mode button and DC socket on the back panel, OLED in the right side wall
-- [x] 1.6 mm lid and 40 mm tank extender (+0.5 litre), checked against the printed tank
-- [x] Whole assembly clash-checked: 24 parts, no overlaps; the back panel and board slide out freely
-- [x] Firmware v2 for the new board: weighed portions, jam detection and release with the AS5600, DS1302 clock, OLED, mode button with Wi-Fi on demand, web page ([firmware/GUIDE.md](firmware/GUIDE.md))
+- [x] Auger module printed and tested
+- [x] Feeder body: longer head with room for the AS5600, 1.6 mm roof, 2.0 mm floor plate and slider
+- [x] Electronics box with fuse holder, power rocker, mode button and DC socket; OLED in the side wall
+- [x] Main Veroboard and junction board layouts (every connection checked, no shorts)
+- [x] 1.6 mm lid and 40 mm tank extender, checked against the printed tank
+- [x] Two-level wooden base with a curved riser, and the load cell mount
+- [x] Whole assembly clash-checked: 31 parts, no overlaps; the back panel and board slide out freely
+- [x] Firmware v2, hardware test sketch and phone page
 - [ ] First run of firmware v2 on the real feeder
-- [x] Two-level wooden base and load cell mount under the bowl, clash-checked with the whole feeder
+- [ ] Photos of the finished feeder
 
 ## Safety
 
 - Use a sealed, approved 12 V adapter. Mains voltage never enters the feeder.
-- A slow-blow 5 x 20 mm fuse (T2A or T2.5A) protects the 12 V line.
-- Never plug or unplug the motor while the power is on (it destroys the driver).
-- Use dry kibble only, and wash the tank before first use.
+- A slow-blow 5 x 20 mm glass fuse (T2A or T2.5A) protects the 12 V line. Never use a fast (F) fuse.
+- Never plug or unplug the motor while the power is on: it destroys the driver.
+- Dry kibble only. Wash the tank before first use.
+- Check the feeder every day anyway: no machine replaces looking at your cat.
+
+## License
+
+[MIT](LICENSE): you may use, copy, change and share the code, the CAD files and the drawings, also in your own builds, as long as you keep the copyright notice. There is no warranty: you build and use the feeder at your own risk.
+
+---
+
+<div align="center">
+
+Made by **Sandika Methyuga** ([sandika-dev-creator](https://github.com/sandika-dev-creator)).
+
+</div>
