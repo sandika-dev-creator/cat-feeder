@@ -40,7 +40,8 @@ All screws are M3. Pan or round heads work best. Buy about 20 % spare.
     2. Fit the box in place of the stand's small rear door, using the same 4 holes, with screw + nut.
     3. Screw the box's 2 ears into the riser (wood screws).
 12. Fix the Veroboard on the tray with double-sided foam tape, then slide the **back panel + tray** into the box. The board's front end goes through the door opening into the stand. Fix the panel with 4 side screws.
-13. Screw the stand's ears into the **wooden base** (riser). Then fit the load cell, the bowl plate and the stop screws: see [WOODEN_BASE.md](WOODEN_BASE.md).
+13. Screw the stand's ears into the **wooden base** (riser). Then fit the load cell, the bowl plate, the stop screws and the HX711: see [WOODEN_BASE.md](WOODEN_BASE.md).
+14. Glue the **junction board** inside the stand and connect the motor, AS5600 and HX711 to it: see [ELECTRONICS.md](ELECTRONICS.md#junction-board-inside-the-stand).
 
 ## Fits to know
 - Tank neck in the barrel's socket: 0.3 mm each side. If it binds, sand the two flat sides of the neck lightly.
