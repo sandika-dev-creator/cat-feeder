@@ -26,8 +26,8 @@
 | 12 V 2 A wall adapter | 1 | sealed, approved type |
 | NEMA 17 stepper motor | 1 | on the motor plate |
 | AS5600 magnetic encoder (+ diametric magnet on the auger) | 1 | end cap; its DIR pin joined to GND on the sensor |
-| Load cell + HX711 | 1 | HX711 next to the load cell |
-| 10-way 5 mm screw terminal on a small piece of stripboard | 1 | the "junction board" inside the stand (see below) |
+| Bar load cell 80 x 12.7 x 12.7 mm (5 kg recommended, 1 kg works) + HX711 | 1 | under the bowl; HX711 under the bowl plate's front edge ([WOODEN_BASE.md](WOODEN_BASE.md)) |
+| 5 x two-way 5 mm (5.08) screw terminals + stripboard 10 x 19 holes | 1 | the "junction board" inside the stand (see below) |
 
 ### Protection: only what is needed
 - **Slow-blow fuse (T2A or T2.5A)** in the 12 V line: blows on a short circuit, but not on the motor's start-up surge. Never use a fast (F) fuse here.
@@ -79,16 +79,18 @@ Holes are named **strip letter + column number**, e.g. `D4`. Strips run left to 
 
 ## Junction board (inside the stand)
 
-The motor, AS5600 and HX711 cables run through holes in the printed parts. A small screw-terminal board inside the stand lets the head and stand come apart without pulling plugs through those holes.
+The motor, AS5600 and HX711 cables run through holes in the printed parts. A small screw-terminal board inside the stand lets the head and the stand come apart without pulling plugs through those holes.
 
-| Screws | Signals |
+| Component side | Copper side (turned over) |
 |---|---|
-| 4 | Motor A2, A1, B1, B2 (coil pairs: A2 + A1, B1 + B2) |
-| 2 | 3V3 and GND, shared by the AS5600 and the HX711 |
-| 2 | AS5600 SCL, SDA |
-| 2 | HX711 DT, SCK |
+| ![Junction board, component side](images/junction_board_component_side.png) | ![Junction board, copper side](images/junction_board_copper_side.png) |
 
-Feeder-side wires are soldered to the strips; the wires to the main board go into the screws. With 5 mm terminals each screw uses every second strip, so 10 screws need about 20 strips (51 x 10 mm). No cuts are needed.
+- **Board:** stripboard, 10 holes x 19 strips (about 25 x 48 mm).
+- **No strip cuts at all:** each of the 10 signals has its own strip (strips 1, 3, 5 ... 19), and the strips between stay empty.
+- **Screw terminals:** 5 two-way 5 mm blocks in a column, pins in hole 2, screws facing the left. The wires from the main board go into the screws.
+- **Feeder wires:** soldered on the same strip at hole 8. 3V3 and GND are shared: the AS5600 at hole 7 and the HX711 at hole 9 on the same strip.
+- Strip order: motor A2, A1, B1, B2, 3V3, GND, SCL, SDA, DT, SCK (coil pairs: A2 + A1, B1 + B2).
+- Check with a meter that no strip touches its neighbour, then glue the board inside the stand, under the wire hole.
 
 ## Before the first run
 - Check the DC socket polarity with a meter.
