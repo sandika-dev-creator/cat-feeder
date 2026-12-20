@@ -5,10 +5,10 @@
 // ============================================================================
 #pragma once
 
-// ---------- pins: the Veroboard v7 (see docs/ELECTRONICS.md) ----------
-#define PIN_STEP        18   // TMC2209 STEP
-#define PIN_DIR          5   // TMC2209 DIR
-#define PIN_EN          23   // TMC2209 EN (LOW = motor powered)
+// ---------- pins: the Veroboard v8 (see docs/ELECTRONICS.md) ----------
+#define PIN_STEP        18   // A4988 STEP
+#define PIN_DIR          5   // A4988 DIR
+#define PIN_EN          23   // A4988 ENABLE (LOW = motor powered)
 #define PIN_SDA         16   // I2C: AS5600 angle sensor + OLED
 #define PIN_SCL         17
 #define PIN_HX_DT        4   // HX711 load cell amplifier
@@ -23,10 +23,10 @@
 
 // ---------- motor and auger ----------
 #define FULL_STEPS_PER_REV   200     // NEMA 17, 1.8 degrees per step
-#define MICROSTEPS             8     // TMC2209 standalone: MS1 = MS2 = GND -> 1/8
-#define STEPS_PER_REV  (FULL_STEPS_PER_REV * MICROSTEPS)   // 1600 steps = 1 auger turn
+#define MICROSTEPS             4     // A4988: MS1 = GND, MS2 = 3.3 V, MS3 open -> 1/4
+#define STEPS_PER_REV  (FULL_STEPS_PER_REV * MICROSTEPS)   // 800 steps = 1 auger turn
 #define DIR_FORWARD_HIGH    true     // flip if food moves the wrong way (or swap one motor coil pair)
-#define ACCEL_STEPS_S2      2000     // soft start / stop
+#define ACCEL_STEPS_S2      1000     // soft start / stop
 #define RETRY_RPM             15     // slower = stronger: used when freeing a jam
 
 // ---------- jam detection (AS5600 on the auger's end) ----------

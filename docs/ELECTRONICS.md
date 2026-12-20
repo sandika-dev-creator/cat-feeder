@@ -8,10 +8,10 @@
 | Part | Qty | Notes |
 |---|---|---|
 | ESP32 DevKit V1, 30-pin | 1 | on 2 x 15-pin female headers |
-| TMC2209 stepper driver (StepStick, e.g. BTT V1.2) | 1 | on 2 x 8-pin female headers, with its heatsink |
+| A4988 stepper driver (StepStick) | 1 | on 2 x 8-pin female headers, with its heatsink |
 | Electrolytic capacitor 100 µF, 35 V | 1 | C1, across 12 V at the driver |
 | Stripboard (Veroboard) | 1 | cut to 27 holes x 20 strips (about 69 x 51 mm) |
-| Thin solid wire | - | 12 wire links |
+| Thin insulated solid wire (0.5 mm, e.g. from network cable) | - | 9 wire links |
 
 ### Connected by wire
 | Part | Qty | Where it goes |
@@ -31,7 +31,7 @@
 
 ### Protection: only what is needed
 - **Slow-blow fuse (T2A or T2.5A)** in the 12 V line: blows on a short circuit, but not on the motor's start-up surge. Never use a fast (F) fuse here.
-- **C1 100 µF** at the TMC2209: smooths the motor's current pulses.
+- **C1 100 µF** at the A4988: smooths the motor's current pulses.
 - **No separate 3.3 V regulator is needed.** Everything on 3.3 V draws about 0.3 A at most (ESP32 with Wi-Fi, OLED, AS5600, HX711, clock). The ESP32 board's own regulator handles this with about 0.5 W of heat.
 
 ## ESP32 pins
@@ -45,7 +45,7 @@
 | Mode button (to GND, use the internal pull-up) | 13 |
 
 **Do not use 26 or 27** in the firmware: they sit on the I2C strips on the board.
-The TMC2209 runs in standalone STEP/DIR mode at **1/8 microstepping** (MS1 = MS2 = GND).
+The A4988 runs at **1/4 microstepping**: MS1 = GND, MS2 = 3.3 V (link F18-R18), MS3 left open (the chip pulls it low). RESET and SLEEP are joined (link H17-I17), as every A4988 needs. A TMC2209 also fits these holes and is much quieter: see the firmware guide for the 3 links to change.
 
 ## The Veroboard
 
@@ -66,8 +66,8 @@ Holes are named **strip letter + column number**, e.g. `D4`. Strips run left to 
 |---|---|
 | 1. Cut the board to 27 x 20 and mark strip A and column 1 on **both** sides | ![Step 1](images/soldering/STEP1_cut_and_mark.png) |
 | 2. Cut the copper at 24 places (copper side, mirrored). Twist a 3 mm drill bit by hand; check each cut with a meter. | ![Step 2](images/soldering/STEP2_cuts_copper_side.png) |
-| 3. Solder the 8 wire links (all straight, no diagonals). Keep them flat: the ESP32 sits above some of them. | ![Step 3](images/soldering/STEP3_links.png) |
-| 4. Female headers for the ESP32 and the TMC2209, and C1 (+ leg in B23) | ![Step 4](images/soldering/STEP4_headers_and_C1.png) |
+| 3. Solder the 9 wire links (all straight, no diagonals). Keep them flat: the ESP32 sits above some of them. | ![Step 3](images/soldering/STEP3_links.png) |
+| 4. Female headers for the ESP32 and the A4988, and C1 (+ leg in B23) | ![Step 4](images/soldering/STEP4_headers_and_C1.png) |
 | 5. Safety check before any power: no beep between 12 V, 5 V, 3.3 V and GND | ![Step 5](images/soldering/STEP5_safety_check.png) |
 | 6. Solder the outside wires. The HX711 has only DT and SCK here: its 3.3 V and GND come from the AS5600 pair at the junction board. | ![Step 6](images/soldering/STEP6_outside_wires.png) |
 | 7. Power up one part at a time and measure | ![Step 7](images/soldering/STEP7_power_up.png) |
@@ -75,7 +75,7 @@ Holes are named **strip letter + column number**, e.g. `D4`. Strips run left to 
 ### First power-up
 1. Buck set to 5.0 V, **no modules plugged in**. Switch on and check: D22 = 12 V, R4 = 5 V.
 2. Switch off and plug in the ESP32 (USB towards strip T). Check: R14 = 3.3 V.
-3. Switch off and plug in the TMC2209: **EN pin in D16, VM pin in D22**. A driver plugged in backwards burns instantly. Set Vref low before the first motor run.
+3. Switch off and plug in the A4988: **ENABLE pin in D16, VMOT pin in D22**. A driver plugged in backwards burns instantly. Set Vref low before the first motor run.
 
 ## Junction board (inside the stand)
 
@@ -94,5 +94,5 @@ The motor, AS5600 and HX711 cables run through holes in the printed parts. A sma
 
 ## Before the first run
 - Check the DC socket polarity with a meter.
-- Set the TMC2209 Vref low, then raise it until the motor turns reliably.
+- Set the A4988 Vref low (see the firmware guide for your board's resistor code), then raise it until the motor turns reliably.
 - **Never plug or unplug the motor with the power on.**

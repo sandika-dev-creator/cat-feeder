@@ -5,7 +5,7 @@ Read it from the top the first time. Each part says *what*, *why* and *how*.
 
 - Sketch: [`cat_feeder_v2/`](cat_feeder_v2) (the feeder program)
 - Test sketch: [`hardware_test_v2/`](hardware_test_v2) (tests every part, one by one)
-- Hardware: Veroboard v7, see [`../docs/ELECTRONICS.md`](../docs/ELECTRONICS.md)
+- Hardware: Veroboard v8, see [`../docs/ELECTRONICS.md`](../docs/ELECTRONICS.md)
 
 > **Honest status.** This code was written against the documented APIs of the ESP32 Arduino core and the libraries below.
 > Its syntax was checked on a PC, but it has **not yet run on the real feeder**. Expect small fixes on the first compile
@@ -72,26 +72,32 @@ Everything else (Wi-Fi, web server, flash storage, OTA, mDNS) is part of the ESP
 - Partition scheme: **Default 4MB with spiffs** (it has room for updates over Wi-Fi)
 - Upload speed: 921600 (use 115200 if uploads fail)
 
-**Hardware:** the finished Veroboard v7, USB cable, a multimeter, a small screwdriver, a kitchen scale or a known weight (e.g. 100 g).
+**Hardware:** the finished Veroboard v8, USB cable, a multimeter, a small screwdriver, a kitchen scale or a known weight (e.g. 100 g).
 
 ---
 
 ## 3. Safety before the first power-up
 
-Do these with **no modules in their sockets** (ESP32 and TMC2209 out):
+Do these with **no modules in their sockets** (ESP32 and A4988 out):
 
 1. **Buck converter to 5.0 V.** Power the board with 12 V and turn the buck's screw until its output reads **5.0 V**. A wrong voltage here kills the ESP32.
 2. **No shorts:** beep test between 12 V, 5 V, 3.3 V and GND. No beeps.
 3. Plug in the **ESP32** (USB toward strip T). Check 3.3 V on the 3V3 strip.
-4. Plug in the **TMC2209**: **EN pin in D16, VM pin in D22**. A driver put in backwards burns at once.
+4. Plug in the **A4988**: **ENABLE pin in D16, VMOT pin in D22**. A driver put in backwards burns at once. Stick its small heatsink on the chip.
 5. **Never plug or unplug the motor while the power is on.** It destroys the driver.
 
-**Set the motor current (Vref) of the TMC2209:**
-- Measure between the small potentiometer on the driver and GND, with 12 V on.
-- For the common BTT TMC2209 v1.2: motor current (A rms) ≈ Vref × 0.71.
-- **Start at Vref = 0.7 V** (about 0.5 A). If the auger stalls on normal kibble, raise it in steps of 0.1 V, up to about **1.2 V** (about 0.85 A).
-- After a few minutes of feeding the motor may be warm, but you must be able to keep your hand on it. If it's too hot, lower Vref.
-- Other TMC2209 boards use other numbers: check the seller's page.
+**Set the motor current (Vref) of the A4988:**
+- Measure between the small potentiometer on the driver and GND, with 12 V on (no motor needed).
+- Look at the two tiny resistors next to the chip. Their code sets the formula: motor current = Vref / (8 x resistor).
+
+| Resistor code | Start at (about 0.6 A) | Highest (about 0.9 A) |
+|---|---|---|
+| **R100** (most red/green boards) | 0.48 V | 0.72 V |
+| **R068** (Pololu) | 0.33 V | 0.49 V |
+| **R050** | 0.24 V | 0.36 V |
+
+- If the auger stalls on normal kibble, raise Vref in small steps up to the "highest" value.
+- The A4988 runs hotter than other drivers: keep its heatsink on. After a few minutes of feeding you must be able to keep a finger on the motor and the heatsink. If not, lower Vref.
 
 ---
 
@@ -234,7 +240,7 @@ flowchart TD
 ### 8.3 Jam detection: the maths
 Every 10 ms while the motor turns (in `augerMove()`, `auger.h`):
 ```
-motor angle  = (steps done since the move started) x 360 / 1600
+motor angle  = (steps done since the move started) x 360 / 800
 auger angle  = sensorSign x (AS5600 angle change since the move started, counted past 360)
 lag          = (motor angle - auger angle) x direction
 lag > 40 deg  ->  STUCK: stop the motor at once
@@ -381,7 +387,7 @@ All `.h` files are included **once**, by the `.ino`, in the order shown there. T
 - **A new setting:** add it to `Settings`, give it a default in `defaultSettings()`, raise `SETTINGS_VERSION`, read it in `apiSettings()`, show it in `apiStatus()` (`"set"` part) and on the page.
 - **A new alarm:** add it to `enum Alarm` and `alarmText()`, set `fs.alarm` where it happens.
 - **A new web action:** write `apiSomething()` in `net.h`, register it in `webInit()`, call it from the page with `fetch('/api/something', {method:'POST', body:...})`.
-- **TMC2209 UART** (sensorless StallGuard, current set in software): it needs a wire from PDN_UART to a free pin (e.g. GPIO 19 with a 1 kΩ resistor) and the TMCStepper library. The AS5600 check already covers jams, so this is optional.
+- **A quieter driver:** a TMC2209 is much quieter than the A4988. It fits the same holes, but then the 3 driver links change back: remove H17-I17 and F18-R18, add F17-E17 (MS2 to GND), and set `MICROSTEPS` to 8.
 
 ### Test checklist after any change
 1. Compiles without warnings.

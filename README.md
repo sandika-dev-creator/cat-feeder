@@ -5,7 +5,7 @@
 # Rezukhie's Cat Feeder
 
 **A DIY automatic cat feeder with a 3D-printed auger, a load cell that weighs every meal, jam detection and a phone page.**
-Built around an ESP32, a NEMA 17 stepper and a TMC2209 driver. Designed in OpenSCAD, printed by a print service, and assembled with simple tools.
+Built around an ESP32, a NEMA 17 stepper and an A4988 driver. Designed in OpenSCAD, printed by a print service, and assembled with simple tools.
 
 ![ESP32](https://img.shields.io/badge/ESP32-Arduino-00979D?logo=arduino&logoColor=white)
 ![OpenSCAD](https://img.shields.io/badge/CAD-OpenSCAD-F9D72C)
@@ -124,7 +124,7 @@ Sizes, walls and weights: [docs/PRINTING.md](docs/PRINTING.md).
 | Part | Notes |
 |---|---|
 | ESP32 DevKit, 30 pin | the brain |
-| TMC2209 driver | quiet stepper driver, 1/8 microstepping |
+| A4988 driver | stepper driver, 1/4 microstepping (a TMC2209 also fits and is quieter) |
 | NEMA 17 stepper | turns the auger |
 | AS5600 + diametric magnet | the auger's real angle (jam detection) |
 | Bar load cell 80 x 12.7 mm (5 kg recommended) + HX711 | weighs the bowl |

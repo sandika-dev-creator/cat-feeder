@@ -1,5 +1,5 @@
 // ============================================================================
-//  HARDWARE TEST for the Veroboard v7  -  test every part ONE BY ONE before the feeder program.
+//  HARDWARE TEST for the Veroboard v8  -  test every part ONE BY ONE before the feeder program.
 //  Open the Serial Monitor at 115200 baud, line ending "Newline", and type a number:
 //
 //    1  I2C scan            finds the AS5600 (0x36), the OLED (0x3C or 0x3D) and the DS3231 clock (0x68)
@@ -26,7 +26,7 @@
 #define PIN_HX_DT  4
 #define PIN_HX_SCK 15
 #define PIN_BUTTON 13
-#define STEPS_PER_REV 1600   // 200 x 1/8 microstepping
+#define STEPS_PER_REV 800    // 200 x 1/4 microstepping (A4988)
 
 Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 

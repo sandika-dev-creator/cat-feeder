@@ -1,6 +1,6 @@
 // ============================================================================
-//  CAT FEEDER  -  firmware v2 for the Veroboard v7
-//  ESP32 DevKit (30 pin) + TMC2209 + NEMA 17 auger + AS5600 + HX711 load cell + DS3231 + 0.96" OLED
+//  CAT FEEDER  -  firmware v2 for the Veroboard v8
+//  ESP32 DevKit (30 pin) + A4988 + NEMA 17 auger + AS5600 + HX711 load cell + DS3231 + 0.96" OLED
 //
 //  READ GUIDE.md FIRST. It explains every part, how to install, test, calibrate and change this code.
 //

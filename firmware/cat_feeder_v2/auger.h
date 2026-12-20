@@ -1,5 +1,5 @@
 // ============================================================================
-//  auger.h  -  the motor (TMC2209 + NEMA 17) and the angle sensor (AS5600).
+//  auger.h  -  the motor (A4988 + NEMA 17) and the angle sensor (AS5600).
 //
 //  THE IDEA (plain words)
 //  The motor is told: "turn 1600 steps" (= 1 auger turn). A stepper motor cannot tell if it really
@@ -86,7 +86,7 @@ void motorInit() {
   stepper = engine.stepperConnectToPin(PIN_STEP);
   if (!stepper) { Serial.println("ERROR: stepper pin not usable"); return; }
   stepper->setDirectionPin(PIN_DIR, DIR_FORWARD_HIGH);
-  stepper->setEnablePin(PIN_EN, true);     // true = the driver is ON when EN is LOW (TMC2209)
+  stepper->setEnablePin(PIN_EN, true);     // true = the driver is ON when EN is LOW (A4988)
   stepper->setAutoEnable(true);            // power the motor only while it moves: quiet and cool
   stepper->setDelayToEnable(2000);         // us: driver wakes up before the first step
   stepper->setDelayToDisable(200);         // ms: holds briefly after a move, then switches off
