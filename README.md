@@ -11,7 +11,9 @@ Built around an ESP32, a NEMA 17 stepper and a TMC2209 driver. Designed in OpenS
 ![Status](https://img.shields.io/badge/status-building-yellow)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-<img src="docs/images/feeder_on_wooden_base_top.png" width="620" alt="The cat feeder on its wooden base">
+<a href="https://sandika-dev-creator.github.io/cat-feeder/3d/"><img src="docs/images/feeder_on_wooden_base_top.png" width="620" alt="The cat feeder on its wooden base. Click for the interactive 3D view"></a>
+
+**[Open the 3D view](https://sandika-dev-creator.github.io/cat-feeder/3d/)** (or click the picture): drag to turn it, scroll to zoom, use the *Explode* slider to take it apart, untick parts to hide them.
 
 </div>
 
@@ -55,7 +57,7 @@ Built around an ESP32, a NEMA 17 stepper and a TMC2209 driver. Designed in OpenS
 
 | Front | Back, with the electronics box |
 |---|---|
-| ![Front](docs/images/feeder_on_wooden_base_front.png) | ![Back](docs/images/feeder_on_wooden_base_back.png) |
+| ![Front](docs/images/feeder_front_view.png) | ![Back](docs/images/feeder_on_wooden_base_back.png) |
 
 | Inside: the auger in its barrel | Electronics box | Tank extender and lid |
 |---|---|---|
@@ -201,6 +203,7 @@ firmware/
   web/index.html         the phone page's source (opens in demo mode from disk)
   GUIDE.md               the complete firmware guide
 docs/                    PRINTING, ELECTRONICS, WOODEN_BASE, ASSEMBLY, and all pictures
+  3d/index.html          the interactive 3D view (published with GitHub Pages)
 ```
 
 ## Changing the design
