@@ -1,6 +1,6 @@
 // ============================================================================
-//  CAT FEEDER  -  firmware v2 for the Veroboard v5
-//  ESP32 DevKit (30 pin) + TMC2209 + NEMA 17 auger + AS5600 + HX711 load cell + DS1302 + 0.96" OLED
+//  CAT FEEDER  -  firmware v2 for the Veroboard v7
+//  ESP32 DevKit (30 pin) + TMC2209 + NEMA 17 auger + AS5600 + HX711 load cell + DS3231 + 0.96" OLED
 //
 //  READ GUIDE.md FIRST. It explains every part, how to install, test, calibrate and change this code.
 //
@@ -17,8 +17,8 @@
 // ============================================================================
 #include "config.h"
 #include "settings.h"
-#include "clock_ds1302.h"
-#include "auger.h"
+#include "auger.h"          // also holds the I2C lock that the clock uses
+#include "clock_ds3231.h"
 #include "scale.h"
 #include "feeder.h"
 #include "display.h"
@@ -59,6 +59,9 @@ void buttonLoop() {
 }
 
 void setup() {
+  // first thing: keep the motor driver OFF and STEP quiet while the rest starts up
+  pinMode(PIN_EN, OUTPUT);   digitalWrite(PIN_EN, HIGH);
+  pinMode(PIN_STEP, OUTPUT); digitalWrite(PIN_STEP, LOW);
   Serial.begin(115200);
   delay(200);
   Serial.println("\nCat feeder " FW_VERSION);
@@ -86,6 +89,7 @@ void setup() {
   if (!sensor.present)       logEvent("AS5600 not found (check SDA/SCL wires)");
   else if (!sensor.magnetOk) logEvent("AS5600: magnet not detected or wrong distance");
   if (!scale.present)        logEvent("HX711 not found: feeding by turns");
+  if (!rtcPresent)           logEvent("DS3231 clock not found (check SDA/SCL wires)");
   if (!oledOk)               Serial.println("OLED not found at 0x3C");
 
   // the feed task: priority 2 (above loop) so the motor checks always run on time
@@ -103,7 +107,7 @@ void loop() {
   uint32_t now = millis();
   if (now - lastSecond >= 1000) { lastSecond = now; checkSchedule(); }
   if (now - lastScreen >= 250)  { lastScreen = now; displayUpdate(); }
-  if (now - lastRtcSync >= 6UL * 3600 * 1000) {   // every 6 hours: take the time from the DS1302 again
+  if (now - lastRtcSync >= 6UL * 3600 * 1000) {   // every 6 hours: take the time from the DS3231 again
     lastRtcSync = now;
     if (!fs.busy && !ntpDone) clockFromRtc();
   }

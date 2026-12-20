@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/rezukhie_labs_logo.png" width="300" alt="Rezukhie Labs">
+
 # Rezukhie's Cat Feeder
 
 **A DIY automatic cat feeder with a 3D-printed auger, a load cell that weighs every meal, jam detection and a phone page.**
@@ -49,7 +51,7 @@ Built around an ESP32, a NEMA 17 stepper and a TMC2209 driver. Designed in OpenS
 | **Tracks eating** | Logs how many grams the cat ate between meals |
 | **Kitten-proof** | Feeding by hand needs a 3-second press; the power switch is a rocker, not a toggle |
 | **Wi-Fi only when you want it** | One press turns Wi-Fi on for 15 minutes; otherwise it is off (cooler, safer) |
-| **Keeps time without internet** | A DS1302 clock with a coin cell; set from the internet or your phone |
+| **Keeps time without internet** | A DS3231 clock with a coin cell; set from the internet or your phone |
 | **Survives power cuts** | Settings and today's total are kept; a meal is never given twice |
 | **Holds about 1.5 litres** | 1 litre tank + a 40 mm extender |
 
@@ -126,7 +128,7 @@ Sizes, walls and weights: [docs/PRINTING.md](docs/PRINTING.md).
 | NEMA 17 stepper | turns the auger |
 | AS5600 + diametric magnet | the auger's real angle (jam detection) |
 | Bar load cell 80 x 12.7 mm (5 kg recommended) + HX711 | weighs the bowl |
-| DS1302 clock module + CR2032 | time without internet |
+| DS3231 clock module + CR2032 | time without internet |
 | MP1584 buck converter | 12 V to 5 V (set to 5.0 V first) |
 | 0.96" OLED, SSD1306, I2C | status screen |
 | Mini rocker switch, 9 mm push button | power and mode |
@@ -247,6 +249,8 @@ All screw holes are 3.0 mm for M3 screws (load cell bolts: M4 and M5).
 
 <div align="center">
 
-Made by **Sandika Methyuga** ([sandika-dev-creator](https://github.com/sandika-dev-creator)).
+<img src="docs/images/rezukhie_labs_logo.png" width="160" alt="Rezukhie Labs">
+
+Made by **Sandika Methyuga** ([sandika-dev-creator](https://github.com/sandika-dev-creator)) at **Rezukhie Labs**.
 
 </div>

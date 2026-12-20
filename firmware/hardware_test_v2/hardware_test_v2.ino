@@ -1,13 +1,13 @@
 // ============================================================================
-//  HARDWARE TEST for the Veroboard v5  -  test every part ONE BY ONE before the feeder program.
+//  HARDWARE TEST for the Veroboard v7  -  test every part ONE BY ONE before the feeder program.
 //  Open the Serial Monitor at 115200 baud, line ending "Newline", and type a number:
 //
-//    1  I2C scan            finds the AS5600 (0x36) and the OLED (0x3C or 0x3D)
+//    1  I2C scan            finds the AS5600 (0x36), the OLED (0x3C or 0x3D) and the DS3231 clock (0x68)
 //    2  AS5600 angle        shows the auger angle 10 x a second for 10 s: turn the auger by hand
 //    3  motor forward       1 auger turn forward, slowly, and compares it with the AS5600
 //    4  motor back          1 auger turn back
 //    5  HX711               shows the raw load cell number for 10 s: press on the plate, it must change
-//    6  clock read          reads the DS1302
+//    6  clock read          reads the DS3231
 //    7  clock set           then type the time like:  2026-12-19 17:30:00
 //    8  OLED                draws a test picture
 //    9  button              shows the button state for 10 s
@@ -25,9 +25,6 @@
 #define PIN_SCL  17
 #define PIN_HX_DT  4
 #define PIN_HX_SCK 15
-#define PIN_RTC_CLK 32
-#define PIN_RTC_DAT 33
-#define PIN_RTC_RST 25
 #define PIN_BUTTON 13
 #define STEPS_PER_REV 1600   // 200 x 1/8 microstepping
 
@@ -52,7 +49,7 @@ void i2cScan() {
   for (uint8_t a = 1; a < 127; a++) {
     Wire.beginTransmission(a);
     if (Wire.endTransmission() == 0) {
-      Serial.printf("  found 0x%02X %s\n", a, a == 0x36 ? "= AS5600" : (a == 0x3C || a == 0x3D) ? "= OLED" : "");
+      Serial.printf("  found 0x%02X %s\n", a, a == 0x36 ? "= AS5600" : (a == 0x3C || a == 0x3D) ? "= OLED" : a == 0x68 ? "= DS3231 clock" : a == 0x57 ? "= memory chip on the clock board (not used)" : "");
       n++;
     }
   }
@@ -112,24 +109,28 @@ void hxTest() {
   }
 }
 
-// ---- DS1302 (same code as the feeder) ----
+// ---- DS3231 clock (I2C, address 0x68, same code as the feeder) ----
 uint8_t bcd2dec(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 uint8_t dec2bcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
-void dsW(uint8_t v) { pinMode(PIN_RTC_DAT, OUTPUT); for (int i = 0; i < 8; i++) { digitalWrite(PIN_RTC_DAT, v & 1); delayMicroseconds(2); digitalWrite(PIN_RTC_CLK, HIGH); delayMicroseconds(2); digitalWrite(PIN_RTC_CLK, LOW); v >>= 1; } }
-uint8_t dsR() { uint8_t v = 0; pinMode(PIN_RTC_DAT, INPUT); for (int i = 0; i < 8; i++) { delayMicroseconds(2); if (digitalRead(PIN_RTC_DAT)) v |= 1 << i; digitalWrite(PIN_RTC_CLK, HIGH); delayMicroseconds(2); digitalWrite(PIN_RTC_CLK, LOW); } return v; }
-void dsOn() { digitalWrite(PIN_RTC_CLK, LOW); digitalWrite(PIN_RTC_RST, HIGH); delayMicroseconds(4); }
-void dsOff() { digitalWrite(PIN_RTC_RST, LOW); delayMicroseconds(4); }
 
 void clockRead() {
-  uint8_t b[8]; dsOn(); dsW(0xBF); for (int i = 0; i < 8; i++) b[i] = dsR(); dsOff();
-  Serial.printf("DS1302: 20%02d-%02d-%02d %02d:%02d:%02d %s\n", bcd2dec(b[6]), bcd2dec(b[4] & 0x1F), bcd2dec(b[3] & 0x3F),
-                bcd2dec(b[2] & 0x3F), bcd2dec(b[1] & 0x7F), bcd2dec(b[0] & 0x7F), (b[0] & 0x80) ? "(HALTED: never set or battery flat)" : "");
+  uint8_t b[7], st = 0;
+  Wire.beginTransmission(0x68); Wire.write(0x00);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom((uint8_t)0x68, (uint8_t)7) != 7) { Serial.println("DS3231 not found (check SDA/SCL/VCC/GND)"); return; }
+  for (int i = 0; i < 7; i++) b[i] = Wire.read();
+  Wire.beginTransmission(0x68); Wire.write(0x0F); Wire.endTransmission(false);
+  if (Wire.requestFrom((uint8_t)0x68, (uint8_t)1) == 1) st = Wire.read();
+  Serial.printf("DS3231: 20%02d-%02d-%02d %02d:%02d:%02d %s\n", bcd2dec(b[6]), bcd2dec(b[5] & 0x1F), bcd2dec(b[4] & 0x3F),
+                bcd2dec(b[2] & 0x3F), bcd2dec(b[1] & 0x7F), bcd2dec(b[0] & 0x7F), (st & 0x80) ? "(NOT VALID: never set or battery flat)" : "");
 }
 void clockSet(const String& s) {   // "2026-12-19 17:30:00"
   int Y, M, D, h, m, sec;
   if (sscanf(s.c_str(), "%d-%d-%d %d:%d:%d", &Y, &M, &D, &h, &m, &sec) != 6) { Serial.println("Format: 2026-12-19 17:30:00"); return; }
-  dsOn(); dsW(0x8E); dsW(0x00); dsOff();
-  dsOn(); dsW(0xBE); dsW(dec2bcd(sec)); dsW(dec2bcd(m)); dsW(dec2bcd(h)); dsW(dec2bcd(D)); dsW(dec2bcd(M)); dsW(1); dsW(dec2bcd(Y % 100)); dsW(0x80); dsOff();
+  Wire.beginTransmission(0x68); Wire.write(0x00);
+  Wire.write(dec2bcd(sec)); Wire.write(dec2bcd(m)); Wire.write(dec2bcd(h)); Wire.write(1);
+  Wire.write(dec2bcd(D)); Wire.write(dec2bcd(M)); Wire.write(dec2bcd(Y % 100));
+  Wire.endTransmission();
+  Wire.beginTransmission(0x68); Wire.write(0x0F); Wire.write(0x00); Wire.endTransmission();   // mark the time as valid
   clockRead();
 }
 
@@ -151,7 +152,6 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_STEP, OUTPUT); pinMode(PIN_DIR, OUTPUT); pinMode(PIN_EN, OUTPUT);
   digitalWrite(PIN_EN, HIGH); digitalWrite(PIN_STEP, LOW);
-  pinMode(PIN_RTC_CLK, OUTPUT); pinMode(PIN_RTC_RST, OUTPUT); digitalWrite(PIN_RTC_RST, LOW);
   pinMode(PIN_BUTTON, INPUT_PULLUP);
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   delay(500);

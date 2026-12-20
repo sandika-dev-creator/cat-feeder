@@ -7,7 +7,7 @@
 //     Page: http://catfeeder.local  or the IP shown on the OLED.
 //   - Not found within 20 s (or never set) -> the feeder makes its OWN hotspot "CatFeeder"
 //     (password catfeeder123 until you change it). Page: http://192.168.4.1
-//   - On your Wi-Fi the clock is set from the internet and stored in the DS1302.
+//   - On your Wi-Fi the clock is set from the internet and stored in the DS3231.
 //     On the hotspot the page sends your phone's time instead.
 //   - While Wi-Fi is on, the Arduino IDE can upload new firmware over the air (OTA, password OTA_PASS).
 //

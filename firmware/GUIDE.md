@@ -5,7 +5,7 @@ Read it from the top the first time. Each part says *what*, *why* and *how*.
 
 - Sketch: [`cat_feeder_v2/`](cat_feeder_v2) (the feeder program)
 - Test sketch: [`hardware_test_v2/`](hardware_test_v2) (tests every part, one by one)
-- Hardware: Veroboard v5, see [`../docs/ELECTRONICS.md`](../docs/ELECTRONICS.md)
+- Hardware: Veroboard v7, see [`../docs/ELECTRONICS.md`](../docs/ELECTRONICS.md)
 
 > **Honest status.** This code was written against the documented APIs of the ESP32 Arduino core and the libraries below.
 > Its syntax was checked on a PC, but it has **not yet run on the real feeder**. Expect small fixes on the first compile
@@ -43,7 +43,7 @@ Read it from the top the first time. Each part says *what*, *why* and *how*.
 | Bowl checks | Bowl lifted off: no feeding. Bowl still full at meal time: the meal is skipped |
 | Eating tracker | Logs how many grams the cat ate between meals |
 | Daily limit | Never more than X g a day, even with button and web feeds |
-| Clock without Wi-Fi | DS1302 module with a coin battery; set from the internet or your phone |
+| Clock without Wi-Fi | DS3231 module with a coin battery (on the I2C wires); set from the internet or your phone |
 | Wi-Fi only when wanted | Short press = Wi-Fi on for 15 min. Your Wi-Fi, or the feeder's own hotspot |
 | Kitten-proof button | Feeding needs a **3-second hold** |
 | OLED screen | Clock, next meal, bowl, today's total, alarms. Turns off after 60 s (no burn-in) |
@@ -72,7 +72,7 @@ Everything else (Wi-Fi, web server, flash storage, OTA, mDNS) is part of the ESP
 - Partition scheme: **Default 4MB with spiffs** (it has room for updates over Wi-Fi)
 - Upload speed: 921600 (use 115200 if uploads fail)
 
-**Hardware:** the finished Veroboard v5, USB cable, a multimeter, a small screwdriver, a kitchen scale or a known weight (e.g. 100 g).
+**Hardware:** the finished Veroboard v7, USB cable, a multimeter, a small screwdriver, a kitchen scale or a known weight (e.g. 100 g).
 
 ---
 
@@ -101,13 +101,13 @@ Open `hardware_test_v2/hardware_test_v2.ino`, upload it, open the Serial Monitor
 
 | # | Test | Good result | If not |
 |---|---|---|---|
-| 1 | I2C scan | `found 0x36 = AS5600` and `found 0x3C = OLED` | Check 3V3, GND, SDA = 16, SCL = 17. If the OLED is at 0x3D, change `OLED_ADDR` in `config.h` |
+| 1 | I2C scan | `found 0x36 = AS5600`, `found 0x3C = OLED` and `found 0x68 = DS3231 clock` (a `0x57` memory chip on the clock board may also show: ignore it) | Check 3V3, GND, SDA = 16, SCL = 17. If the OLED is at 0x3D, change `OLED_ADDR` in `config.h` |
 | 2 | AS5600 angle | "Magnet: detected", angle changes smoothly when you turn the auger by hand | "Too weak": magnet too far (best 1–3 mm). "Too strong": too close. It must be a **diametric** magnet |
 | 3 | Motor forward | The auger turns once. "Sensor saw: about +360 or -360" | 0 = auger did not turn (coupling loose) or no magnet. Buzzing but no turn: one coil pair is wrong (swap A1/A2) or Vref is too low |
 | 4 | Motor back | Turns back once | |
 | 5 | HX711 | A raw number that **changes when you press the bowl plate** | Not ready: check DT = 4, SCK = 15. Number doesn't change: load cell wires (E+ red, E- black, A- white, A+ green) |
 | 6 | Clock read | A date and time | "HALTED": not set yet or battery flat. Do test 7 |
-| 7 | Clock set | Type `2026-12-19 17:30:00`, then 6 shows it running | Check CLK = 32, DAT = 33, RST = 25 |
+| 7 | Clock set | Type `2026-12-19 17:30:00`, then 6 shows it running | Check the clock's SDA, SCL, VCC, GND wires (it shares SDA 16 / SCL 17) |
 | 8 | OLED | "OLED OK" and a circle | |
 | 9 | Button | "PRESSED" while you hold it | Button wired to pin 13 and GND? |
 
@@ -125,7 +125,7 @@ Only continue when all 9 tests pass.
 4. **First start, no clock yet:** the feeder switches Wi-Fi on by itself.
    - No home Wi-Fi is saved yet, so it makes its own hotspot **"CatFeeder"**, password **catfeeder123**.
    - Connect your phone to it and open **http://192.168.4.1**.
-   - The page sends your phone's time to the feeder: the clock is set and stored in the DS1302.
+   - The page sends your phone's time to the feeder: the clock is set and stored in the DS3231.
 5. On the page, **Settings > Wi-Fi**: type your home Wi-Fi name and password, and a new hotspot password. Save.
    - From now on a short button press connects to your Wi-Fi. The OLED shows the IP address, and **http://catfeeder.local** also works on most phones and PCs.
 6. **Meals:** set the times and grams, then save.
@@ -202,7 +202,7 @@ flowchart LR
 ```
 - The motor pulses are made by **FastAccelStepper** in the background (hardware timer), so neither task has to make each step.
 - The feed runs in **feedTask**. While the auger turns, `loop()` keeps the screen, the button and the web page alive.
-- The AS5600 and the OLED share the I2C wires. A **mutex** (`i2cMutex`) makes sure only one uses them at a time.
+- The AS5600, the OLED and the DS3231 clock share the I2C wires. A **mutex** (`i2cMutex`) makes sure only one uses them at a time.
 - The log and the "last result" text are shared too and protected by `textMutex`.
 
 ### 8.2 One feed, step by step
@@ -267,10 +267,10 @@ After each weighed feed without a jam: `measured = delivered / turns`, then `gra
 
 ### 8.8 Time keeping
 ```
-power on -> read DS1302 -> set the ESP32 clock (local time, TZ = UTC+5:30)
-Wi-Fi on your network -> internet time (NTP) -> write it into the DS1302
-hotspot -> the web page sends the phone's time -> write it into the DS1302
-every 6 hours -> read the DS1302 again (the ESP32's own clock drifts a little)
+power on -> read DS3231 -> set the ESP32 clock (local time, TZ = UTC+5:30)
+Wi-Fi on your network -> internet time (NTP) -> write it into the DS3231
+hotspot -> the web page sends the phone's time -> write it into the DS3231
+every 6 hours -> read the DS3231 again (the ESP32's own clock drifts a little)
 ```
 
 ### 8.9 Wi-Fi life cycle
@@ -341,7 +341,7 @@ Parameters are sent as a normal form (`application/x-www-form-urlencoded`). Exam
 | Portions always too heavy | food still falling too low | raise "food still falling" |
 | Weight drifts | load cell touching something, or a draught | the plate must touch only the spacer; tare again |
 | "Tank empty?" with a full tank | kibble bridging over the auger inlet | tap the tank; raise "step back" to 0.35 |
-| Clock wrong after a power cut | DS1302 coin cell flat | new CR2032, then set the time (Wi-Fi) |
+| Clock wrong after a power cut | DS3231 coin cell flat | new CR2032, then set the time (Wi-Fi) |
 | catfeeder.local doesn't open | phone without mDNS (some Android) | use the IP from the OLED |
 | Can't find the hotspot | the feeder found your Wi-Fi | it's on your Wi-Fi: see the OLED for the IP |
 
@@ -356,7 +356,7 @@ Parameters are sent as a normal form (`application/x-www-form-urlencoded`). Exam
 |---|---|---|
 | `config.h` | pins and fixed numbers | everything |
 | `settings.h` | `Settings cfg` (flash), `DayState day` | everything |
-| `clock_ds1302.h` | DS1302 driver, ESP32 clock, `timeText()` | feeder, display, net |
+| `clock_ds3231.h` | DS3231 driver (I2C, 0x68), ESP32 clock, `timeText()` | feeder, display, net |
 | `auger.h` | FastAccelStepper, AS5600, `augerMove()` (the stall check) | feeder, net (jog) |
 | `scale.h` | HX711, tare, calibration, smoothing | feeder, display, net |
 | `feeder.h` | `feedTask`, `doFeed()`, release, alarms, log, schedule | loop, net, display |
@@ -372,7 +372,7 @@ All `.h` files are included **once**, by the `.ino`, in the order shown there. T
 2. **Every I2C access** (AS5600, OLED) goes through `i2cLock()` / `i2cUnlock()`.
 3. **`loop()` must never block for long** (no `delay()` over a few ms). Long jobs belong in `feedTask`.
 4. **Save `day.lastMealKey` before feeding**, never after.
-5. **Pins 12, 14, 26, 27, 34, 35 are off-limits** on this board.
+5. **Pins 26 and 27 are off-limits** on this board (they sit on the I2C strips).
 6. **No secrets in the code:** Wi-Fi passwords come from the web page and live in flash only.
 7. If you change `struct Settings`, **raise `SETTINGS_VERSION`** (old data no longer fits; defaults are loaded).
 8. `fs` fields written by `feedTask` are `volatile`; `fs.lastResult` only via `setResult()` / `getResult()`.

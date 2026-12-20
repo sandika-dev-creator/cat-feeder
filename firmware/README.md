@@ -5,7 +5,7 @@ how the logic works, all settings, the web API, troubleshooting, and notes for t
 
 | Folder | What it is |
 |---|---|
-| [`cat_feeder_v2/`](cat_feeder_v2) | **The feeder program** for the Veroboard v5 (TMC2209, AS5600, HX711, DS1302, OLED, mode button). Schedule, weighed portions, jam detection and release, tank-empty warning, daily limit, Wi-Fi on demand, web page, updates over Wi-Fi. |
+| [`cat_feeder_v2/`](cat_feeder_v2) | **The feeder program** for the Veroboard v7 (TMC2209, AS5600, HX711, DS3231, OLED, mode button). Schedule, weighed portions, jam detection and release, tank-empty warning, daily limit, Wi-Fi on demand, web page, updates over Wi-Fi. |
 | [`hardware_test_v2/`](hardware_test_v2) | **Test sketch**: checks each part on its own from the Serial Monitor (I2C, angle sensor, motor, load cell, clock, OLED, button). Run it first. |
 | [`web/index.html`](web/index.html) | The web page's readable source. Opened from disk it runs in demo mode. Its copy inside the firmware is `cat_feeder_v2/web_page.h`. |
 | `cat_feeder_a4988/` | Old program for the first A4988 test wiring (old pins). Kept for reference only. |

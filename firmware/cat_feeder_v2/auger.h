@@ -20,7 +20,7 @@
 
 FastAccelStepperEngine engine;
 FastAccelStepper* stepper = nullptr;
-SemaphoreHandle_t i2cMutex;          // the AS5600 and the OLED share the I2C wires: one at a time
+SemaphoreHandle_t i2cMutex;          // the AS5600, the OLED and the DS3231 clock share the I2C wires: one at a time
 
 // ---------- AS5600 ----------
 struct Sensor {

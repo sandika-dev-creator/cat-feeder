@@ -5,7 +5,7 @@
 // ============================================================================
 #pragma once
 
-// ---------- pins: the Veroboard v5 (see docs/ELECTRONICS.md) ----------
+// ---------- pins: the Veroboard v7 (see docs/ELECTRONICS.md) ----------
 #define PIN_STEP        18   // TMC2209 STEP
 #define PIN_DIR          5   // TMC2209 DIR
 #define PIN_EN          23   // TMC2209 EN (LOW = motor powered)
@@ -13,11 +13,9 @@
 #define PIN_SCL         17
 #define PIN_HX_DT        4   // HX711 load cell amplifier
 #define PIN_HX_SCK      15
-#define PIN_RTC_CLK     32   // DS1302 clock module
-#define PIN_RTC_DAT     33
-#define PIN_RTC_RST     25
+// DS3231 clock module: on the same I2C wires (SDA 16, SCL 17), address 0x68. No pins of its own.
 #define PIN_BUTTON      13   // mode button to GND (internal pull-up)
-// NEVER use 12, 14, 26, 27, 34, 35 for anything: on this board they are tied to GND, 3.3 V or the I2C lines.
+// NEVER use 26 or 27 for anything: on this board they sit on the I2C strips (SCL / SDA).
 
 // ---------- I2C addresses ----------
 #define AS5600_ADDR   0x36
@@ -63,4 +61,4 @@
 #define DEFAULT_AP_PASS   "catfeeder123"     // hotspot password, at least 8 characters
 #define OTA_PASS          "change-me"        // password for over-the-air updates from the Arduino IDE
 
-#define FW_VERSION  "2.0.0"
+#define FW_VERSION  "2.1.0"
