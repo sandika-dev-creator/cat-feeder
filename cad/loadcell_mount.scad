@@ -102,8 +102,11 @@ module rr(x0, x1, w, rf, rb) hull() {                                          /
 module wood() color([0.85, 0.72, 0.5]) {
     // bottom board 14" x 6-3/4", front end a half circle around the bowl, back corners R 2-1/2"
     translate([0, 0, z_lower - board_t]) linear_extrude(board_t) rr(bx0, bx0 + 14*IN, 6.75*IN, 3.375*IN - 0.01, 2.5*IN);
-    // riser 6-3/4" x 6-3/4" at the back, front corners R 3/4", back corners R 2-1/2"
-    translate([0, 0, z_lower]) linear_extrude(riser_t) rr(bx0 + 7.25*IN, bx0 + 14*IN, 6.75*IN, 0.75*IN, 2.5*IN);
+    // riser (two 3/4" boards): the board's back part, its front a hollow 4" radius arc around the bowl (centre = bowl centre)
+    translate([0, 0, z_lower]) linear_extrude(riser_t) difference() {
+        intersection() { rr(bx0, bx0 + 14*IN, 6.75*IN, 3.375*IN - 0.01, 2.5*IN); translate([bowl_cx, -100]) square([400, 200]); }
+        translate([bowl_cx, 0]) circle(r=4*IN, $fn=160);
+    }
 }
 
 if (output == "spacer_print")      translate([-free_x, 0, -(z_pl - sp_h)]) spacer();
