@@ -45,11 +45,19 @@
 | Mode button (to GND, use the internal pull-up) | 13 |
 
 **Do not use 26 or 27** in the firmware: they sit on the I2C strips on the board.
-The A4988 runs at **1/4 microstepping**: MS1 = GND, MS2 = 3.3 V (link F18-R18), MS3 left open (the chip pulls it low). RESET and SLEEP are joined (link H17-I17), as every A4988 needs. A TMC2209 also fits these holes and is much quieter: see the firmware guide for the 3 links to change.
+The A4988 runs at **1/4 microstepping**: MS1 = GND, MS2 = 3.3 V (link F18-R18), MS3 left open (the chip pulls it low). RESET and SLEEP are joined by H16–I16. This layout uses an A4988 module with 10.16 mm between the header rows. See the firmware guide for the TMC2209 wiring if you have one with the same header spacing.
 
 ## The Veroboard
 
-Holes are named **strip letter + column number**, e.g. `D4`. Strips run left to right. Column 1 (left) faces the box's back panel; column 27 (right) reaches into the stand.
+Holes are named **strip letter + column number**, e.g. `D4`. Strips run left to right. Column 1 (left) faces the box's back panel. Column 27 (right) reaches into the stand.
+
+Fit the A4988 headers at **D17–K17** and **D21–K21**. The rows are four hole spacings apart (10.16 mm), with three empty columns between them. If you started with the previous footprint, move the three links below. The same 24 copper cuts apply.
+
+| Previous link | Link for columns 17 and 21 |
+|---|---|
+| B21–D21 | B22–D22 |
+| H17–I17 | H16–I16 |
+| K21–Q21 | K22–Q22 |
 
 | Component side | Copper side (mirrored) |
 |---|---|
@@ -67,15 +75,15 @@ Holes are named **strip letter + column number**, e.g. `D4`. Strips run left to 
 | 1. Cut the board to 27 x 20 and mark strip A and column 1 on **both** sides | ![Step 1](images/soldering/STEP1_cut_and_mark.png) |
 | 2. Cut the copper at 24 places (copper side, mirrored). Twist a 3 mm drill bit by hand; check each cut with a meter. | ![Step 2](images/soldering/STEP2_cuts_copper_side.png) |
 | 3. Solder the 9 wire links (all straight, no diagonals). Keep them flat: the ESP32 sits above some of them. | ![Step 3](images/soldering/STEP3_links.png) |
-| 4. Female headers for the ESP32 and the A4988, and C1 (+ leg in B23) | ![Step 4](images/soldering/STEP4_headers_and_C1.png) |
-| 5. Safety check before any power: no beep between 12 V, 5 V, 3.3 V and GND | ![Step 5](images/soldering/STEP5_safety_check.png) |
+| 4. Female headers for the ESP32 and A4988 (columns 17 and 21), and C1 (+ B23, − C23) | ![Step 4](images/soldering/STEP4_headers_and_C1.png) |
+| 5. Safety check before any power: no sustained continuity between supply rails or between D17 and D21 | ![Step 5](images/soldering/STEP5_safety_check.png) |
 | 6. Solder the outside wires. The HX711 has only DT and SCK here: its 3.3 V and GND come from the AS5600 pair at the junction board. | ![Step 6](images/soldering/STEP6_outside_wires.png) |
 | 7. Power up one part at a time and measure | ![Step 7](images/soldering/STEP7_power_up.png) |
 
 ### First power-up
-1. Buck set to 5.0 V, **no modules plugged in**. Switch on and check: D22 = 12 V, R4 = 5 V.
+1. Buck set to 5.0 V, **no modules plugged in**. Switch on and check: D21 = 12 V and R4 = 5 V, measured against GND at Q4.
 2. Switch off and plug in the ESP32 (USB towards strip T). Check: R14 = 3.3 V.
-3. Switch off and plug in the A4988: **ENABLE pin in D16, VMOT pin in D22**. A driver plugged in backwards burns instantly. Set Vref low before the first motor run.
+3. Switch off and plug in the A4988: **ENABLE pin in D17, VMOT pin in D21**. A driver plugged in backwards burns instantly. Set Vref low before the first motor run.
 
 ## Junction board (inside the stand)
 
