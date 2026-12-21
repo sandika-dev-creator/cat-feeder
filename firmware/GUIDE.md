@@ -83,7 +83,7 @@ Do these with **no modules in their sockets** (ESP32 and A4988 out):
 1. **Buck converter to 5.0 V.** Power the board with 12 V and turn the buck's screw until its output reads **5.0 V**. A wrong voltage here kills the ESP32.
 2. **No shorts:** beep test between 12 V, 5 V, 3.3 V and GND. No beeps.
 3. Plug in the **ESP32** (USB toward strip T). Check 3.3 V on the 3V3 strip.
-4. With the A4988 out, check for 12 V at D21 relative to GND (Q4). Switch off, then fit the **A4988** with **ENABLE in D17 and VMOT in D21**. A driver put in backwards burns at once. Stick its small heatsink on the chip.
+4. With the A4988 out, check for 12 V at D22 relative to GND (Q4). Switch off, then fit the **A4988** with **ENABLE in D17 and VMOT in D22**. A driver put in backwards burns at once. Stick its small heatsink on the chip.
 5. **Never plug or unplug the motor while the power is on.** It destroys the driver.
 
 **Set the motor current (Vref) of the A4988:**
@@ -387,7 +387,7 @@ All `.h` files are included **once**, by the `.ino`, in the order shown there. T
 - **A new setting:** add it to `Settings`, give it a default in `defaultSettings()`, raise `SETTINGS_VERSION`, read it in `apiSettings()`, show it in `apiStatus()` (`"set"` part) and on the page.
 - **A new alarm:** add it to `enum Alarm` and `alarmText()`, set `fs.alarm` where it happens.
 - **A new web action:** write `apiSomething()` in `net.h`, register it in `webInit()`, call it from the page with `fetch('/api/something', {method:'POST', body:...})`.
-- **TMC2209 option:** check that your module has the same 10.16 mm row spacing and the expected pinout for this board before using the same headers. Remove H16–I16 and F18–R18, add F16–E16 (MS2 to GND), and set `MICROSTEPS` to 8.
+- **TMC2209 option:** check that your module has the same 12.70 mm row spacing and the expected pinout for this board before using the same headers. Remove H16–I16 and F18–R18, add F16–E16 (MS2 to GND), and set `MICROSTEPS` to 8.
 
 ### Test checklist after any change
 1. Compiles without warnings.

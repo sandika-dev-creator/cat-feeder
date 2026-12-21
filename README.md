@@ -124,7 +124,7 @@ Sizes, walls and weights: [docs/PRINTING.md](docs/PRINTING.md).
 | Part | Notes |
 |---|---|
 | ESP32 DevKit, 30 pin | the brain |
-| A4988 driver | 1/4 microstepping, 10.16 mm between the Veroboard header rows (columns 17 and 21) |
+| A4988 driver | 1/4 microstepping, 12.70 mm between the Veroboard header rows (columns 17 and 22) |
 | NEMA 17 stepper | turns the auger |
 | AS5600 + diametric magnet | the auger's real angle (jam detection) |
 | Bar load cell 80 x 12.7 mm (5 kg recommended) + HX711 | weighs the bowl |
