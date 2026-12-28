@@ -1,90 +1,104 @@
-// ============================================================================
-//  display.h  -  the 0.96" OLED in the box's side wall (128 x 64, SSD1306, I2C).
-//
-//  Screens:
-//   - normal:  big clock, next meal, bowl weight, today's total, Wi-Fi state
-//   - feeding: "FEEDING", grams so far / target, a bar
-//   - holding the button: "keep holding ... 3 2 1"
-//   - alarm:   the alarm text, blinking (stays on until cleared)
-//  The screen switches off after cfg.screenOffS seconds (OLEDs burn in if they show the same
-//  thing for months). Any button press wakes it. An alarm keeps it on.
-// ============================================================================
 #pragma once
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include <U8g2lib.h>
 
-Adafruit_SSD1306 oled(128, 64, &Wire, -1);
+enum class FeederMode : uint8_t { Menu, Manual, Automatic };
+
+U8G2_SH1106_128X64_NONAME_F_HW_I2C oled(
+  U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SDA
+);
 bool oledOk = false;
 bool screenOn = true;
 uint32_t lastWakeMs = 0;
-int holdCountdown = -1;              // >= 0 while the button is held: seconds left (set by the button code)
 
 void screenWake() { lastWakeMs = millis(); }
 
 void displayInit() {
   if (!i2cLock(500)) return;
-  oledOk = oled.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR);
+  Wire.beginTransmission(OLED_ADDR);
+  oledOk = Wire.endTransmission() == 0;
   if (oledOk) {
-    oled.clearDisplay();
-    oled.setTextColor(SSD1306_WHITE);
-    oled.setTextSize(2);
-    oled.setCursor(4, 10);  oled.print("Cat feeder");
-    oled.setTextSize(1);
-    oled.setCursor(4, 40);  oled.print("firmware " FW_VERSION);
-    oled.display();
+    oled.setI2CAddress(OLED_ADDR << 1);
+    oled.setBusClock(100000);
+    oled.begin();
   }
   i2cUnlock();
-  lastWakeMs = millis();
+  screenWake();
 }
 
-static void bar(int x, int y, int w, int h, float frac) {
-  frac = constrain(frac, 0.0f, 1.0f);
-  oled.drawRect(x, y, w, h, SSD1306_WHITE);
-  oled.fillRect(x + 2, y + 2, (int)((w - 4) * frac), h - 4, SSD1306_WHITE);
-}
+extern String wifiLine();
 
-extern String wifiLine();             // from net.h
-
-void displayUpdate() {                // call about 4 times a second
+void displayUpdate(FeederMode mode, bool wifiSelected, bool buttonDown,
+                   const String& rtcMenuText, bool refresh) {
+  static uint8_t nextRow = 8;
   if (!oledOk) return;
-  bool alarm = fs.alarm != ALARM_NONE;
-  bool want = alarm || fs.busy || holdCountdown >= 0 || millis() - lastWakeMs < cfg.screenOffS * 1000UL;
-
-  if (!i2cLock(20)) return;           // the angle sensor is busy: try again next time
+  const Alarm alarm = feedStatus.alarm;
+  const bool want = mode != FeederMode::Automatic || alarm != ALARM_NONE ||
+                    feedStatus.busy || millis() - lastWakeMs < cfg.screenOffS * 1000UL;
   if (want != screenOn) {
-    oled.ssd1306_command(want ? SSD1306_DISPLAYON : SSD1306_DISPLAYOFF);
+    if (!i2cLock(20)) return;
+    oled.setPowerSave(want ? 0 : 1);
+    i2cUnlock();
     screenOn = want;
   }
-  if (!screenOn) { i2cUnlock(); return; }
+  if (!screenOn) return;
 
-  oled.clearDisplay();
-  oled.setTextColor(SSD1306_WHITE);
-  if (holdCountdown >= 0) {
-    oled.setTextSize(1); oled.setCursor(10, 4); oled.print("Keep holding to feed");
-    oled.setTextSize(4); oled.setCursor(52, 24); oled.print(holdCountdown);
-  } else if (fs.busy) {
-    oled.setTextSize(2); oled.setCursor(10, 2); oled.print("FEEDING");
-    oled.setTextSize(1); oled.setCursor(10, 26);
-    oled.printf("%.0f / %.0f g", (float)fs.deliveredG, (float)fs.targetG);
-    bar(8, 42, 112, 14, fs.targetG > 0 ? fs.deliveredG / fs.targetG : 0);
-  } else {
-    oled.setTextSize(3); oled.setCursor(18, 0); oled.print(timeText());
-    oled.setTextSize(1);
-    int mins; int m = nextMeal(mins);
-    oled.setCursor(0, 28);
-    if (m >= 0) oled.printf("Next %02d:%02d  %.0f g", cfg.meals[m].hour, cfg.meals[m].minute, cfg.meals[m].grams);
-    else oled.print(clockValid() ? "No meals set" : "Clock not set");
-    oled.setCursor(0, 40);
-    if (scaleUsable()) oled.printf("Bowl %.0f g  Today %.0f", scale.bowlG, day.givenG);
-    else oled.printf("Today %.0f g (no scale)", day.givenG);
-    oled.setCursor(0, 54);
-    if (alarm) {
-      if ((millis() / 500) % 2) { oled.fillRect(0, 52, 128, 12, SSD1306_WHITE); oled.setTextColor(SSD1306_BLACK); }
-      oled.print("! "); oled.print(alarmText(fs.alarm));
+  if (refresh) {
+    nextRow = 0;
+    oled.clearBuffer();
+    oled.setFont(u8g2_font_6x12_tr);
+
+    if (mode == FeederMode::Menu) {
+      oled.drawStr(0, 11, rtcMenuText.c_str());
+      if (buttonDown) oled.drawStr(104, 23, "DOWN");
+      oled.setFont(u8g2_font_ncenB10_tr);
+      oled.drawStr(4, 27, wifiSelected ? "  Manual" : "> Manual");
+      oled.drawStr(4, 44, wifiSelected ? "> Wi-Fi" : "  Wi-Fi");
+      oled.setFont(u8g2_font_6x12_tr);
+      if (buttonDown) {
+        oled.drawStr(0, 61, "Hold 1s to select");
+      } else {
+        oled.drawStr(0, 61, "Tap: move Hold 1s: OK");
+      }
+    } else if (mode == FeederMode::Manual) {
+      oled.setFont(u8g2_font_ncenB10_tr);
+      oled.drawStr(0, 20, "Manual");
+      oled.setFont(u8g2_font_6x12_tr);
+      switch (manualStatus.load()) {
+        case ManualStatus::Running:     oled.drawStr(0, 41, "Forward: one turn"); break;
+        case ManualStatus::Complete:    oled.drawStr(0, 41, "Done. Auger stopped."); break;
+        case ManualStatus::Jammed:      oled.drawStr(0, 41, "Jam. Auger stopped."); break;
+        case ManualStatus::Interrupted: oled.drawStr(0, 41, "Turn interrupted"); break;
+      }
+    } else if (feedStatus.busy) {
+      oled.setFont(u8g2_font_ncenB10_tr);
+      oled.drawStr(0, 19, "Feeding");
+      oled.setFont(u8g2_font_6x12_tr);
+      char line[24];
+      snprintf(line, sizeof(line), "%.0f / %.0f g", (float)feedStatus.deliveredG, (float)feedStatus.targetG);
+      oled.drawStr(0, 36, line);
+      if (!scaleUsable()) oled.drawStr(0, 53, "By turns");
     } else {
-      oled.print(wifiLine());
+      oled.setFont(u8g2_font_ncenB10_tr);
+      oled.drawStr(0, 13, timeText(OLED_TIME_FORMAT).c_str());
+      oled.setFont(u8g2_font_6x12_tr);
+      int minutes;
+      const int meal = nextMeal(minutes);
+      char line[24];
+      if (meal >= 0) {
+        snprintf(line, sizeof(line), "Next %02d:%02d  %.0f g", cfg.meals[meal].hour,
+                 cfg.meals[meal].minute, cfg.meals[meal].grams);
+        oled.drawStr(0, 26, line);
+      } else {
+        oled.drawStr(0, 26, clockValid() ? "No meals set" : "Clock not set");
+      }
+      oled.drawStr(0, 39, wifiLine().c_str());
+      oled.drawStr(0, 53, alarm == ALARM_NONE ? "Click to open menu" : alarmText(alarm));
     }
   }
-  oled.display();
-  i2cUnlock();
+
+  // Send one tile row per loop to keep button and angle reads responsive.
+  if (nextRow < 8 && i2cLock(20)) {
+    oled.updateDisplayArea(0, nextRow++, 16, 1);
+    i2cUnlock();
+  }
 }

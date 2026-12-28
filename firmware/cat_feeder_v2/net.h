@@ -2,7 +2,7 @@
 //  net.h  -  Wi-Fi (only when you want it), the web page, the web API, internet time, updates over Wi-Fi.
 //
 //  WI-FI IS OFF MOST OF THE TIME (less heat, less power, nothing to hack).
-//   - Short press on the mode button  -> Wi-Fi ON for WIFI_ON_MINUTES (15 min); using the page keeps it on.
+//   - Select Wi-Fi in the OLED menu. Using the page keeps Wi-Fi on.
 //   - It first tries YOUR Wi-Fi (name and password set on the web page, stored in flash).
 //     Page: http://catfeeder.local  or the IP shown on the OLED.
 //   - Not found within 20 s (or never set) -> the feeder makes its OWN hotspot "CatFeeder"
@@ -35,6 +35,7 @@
 #include "web_page.h"
 
 WebServer server(80);
+extern FeederMode mode;
 
 enum WifiState : uint8_t { WIFI_IS_OFF, WIFI_CONNECTING, WIFI_STA_OK, WIFI_AP_ON };
 WifiState wifiState = WIFI_IS_OFF;
@@ -46,7 +47,7 @@ String wifiLine() {
     case WIFI_CONNECTING: return "Wi-Fi connecting...";
     case WIFI_STA_OK:     return WiFi.localIP().toString();
     case WIFI_AP_ON:      return String("Hotspot ") + AP_NAME;
-    default:              return "Wi-Fi off (press btn)";
+    default:              return "Wi-Fi off";
   }
 }
 
@@ -114,14 +115,13 @@ void wifiLoop() {
   }
   if (wifiState == WIFI_STA_OK && !ntpDone && clockValid() && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
     ntpDone = true;
-    rtcFromClock();
-    logEvent("Clock set from the internet");
+    const bool saved = rtcFromClock();
+    logEvent(saved ? "Internet time verified on DS3231" : "Internet time set, DS3231 write failed");
   }
   if (wifiState == WIFI_STA_OK && WiFi.status() != WL_CONNECTED) { WiFi.reconnect(); }
-  if (otaStarted) ArduinoOTA.handle();
+  if (otaStarted && !feedStatus.busy && !jogBusy && !uxQueueMessagesWaiting(feedQueue)) ArduinoOTA.handle();
   server.handleClient();
-  if (WiFi.softAPgetStationNum() > 0) wifiLastUseMs = millis();      // a phone is on the hotspot
-  if (millis() - wifiLastUseMs > WIFI_ON_MINUTES * 60000UL && !fs.busy) wifiOff();
+  if (millis() - wifiLastUseMs > WIFI_ON_MINUTES * 60000UL && !feedStatus.busy) wifiOff();
 }
 
 // ---------- small JSON helpers (no library needed) ----------
@@ -150,9 +150,10 @@ void apiStatus() {
   j += "\"fw\":\"" FW_VERSION "\",";
   j += "\"time\":" + jstr(timeText("%H:%M")) + ",\"date\":" + jstr(timeText("%a %d %b")) + ",";
   j += "\"clock\":" + String(clockValid() ? "true" : "false") + ",";
-  j += "\"busy\":" + String(fs.busy ? "true" : "false") + ",";
-  j += "\"target\":" + String(fs.targetG, 1) + ",\"delivered\":" + String(fs.deliveredG, 1) + ",";
-  j += "\"alarm\":" + jstr(alarmText(fs.alarm)) + ",";
+  j += "\"automatic\":" + String(mode == FeederMode::Automatic ? "true" : "false") + ",";
+  j += "\"busy\":" + String(feedStatus.busy ? "true" : "false") + ",";
+  j += "\"target\":" + String(feedStatus.targetG, 1) + ",\"delivered\":" + String(feedStatus.deliveredG, 1) + ",";
+  j += "\"alarm\":" + jstr(alarmText(feedStatus.alarm)) + ",";
   j += "\"last\":" + jstr(getResult()) + ",";
   j += "\"scale\":" + String(scaleUsable() ? "true" : "false") + ",\"bowl\":" + String(scale.bowlG, 1) + ",";
   j += "\"sensor\":" + String(sensor.present && sensor.magnetOk ? "true" : "false") + ",\"angle\":" + String(sensorAngle360(), 1) + ",";
@@ -163,7 +164,7 @@ void apiStatus() {
   j += "\"ssid\":" + jstr(cfg.wifiSsid) + ",";
   j += "\"set\":{\"limit\":" + String(cfg.dailyMaxG, 0) + ",\"maxbowl\":" + String(cfg.maxInBowlG, 0) + ",\"gpt\":" + String(cfg.gramsPerTurn, 2) +
        ",\"inflight\":" + String(cfg.inFlightG, 1) + ",\"rpm\":" + String(cfg.rpm, 0) + ",\"back\":" + String(cfg.backTurn, 2) +
-       ",\"usescale\":" + String(cfg.useScale ? "true" : "false") + ",\"screen\":" + String(cfg.screenOffS) + "},";
+       ",\"usescale\":" + String(LOAD_CELL_CONNECTED && cfg.useScale ? "true" : "false") + ",\"screen\":" + String(cfg.screenOffS) + "},";
   j += "\"meals\":[";
   for (int i = 0; i < MAX_MEALS; i++) {
     const Meal& m = cfg.meals[i];
@@ -189,9 +190,10 @@ void apiLog() {
 }
 
 void apiFeed() {
+  if (mode != FeederMode::Automatic) return fail("Select Wi-Fi on the feeder to enable the motor");
   float g = argF("g", cfg.meals[0].grams);
-  if (fs.busy) return fail("Already feeding");
-  if (!requestFeed(constrain(g, 1.0f, 100.0f), 2)) return fail("Could not start");
+  if (feedStatus.busy) return fail("Already feeding");
+  if (!requestFeed(constrain(g, 1.0f, 100.0f), FeedSource::Web)) return fail("Could not start");
   ok("Feeding " + String(g, 0) + " g");
 }
 
@@ -218,38 +220,48 @@ void apiSettings() {
   cfg.rpm          = constrain(argF("rpm", cfg.rpm), 10.0f, 120.0f);
   cfg.backTurn     = constrain(argF("back", cfg.backTurn), 0.0f, 0.5f);
   cfg.screenOffS   = (uint8_t)constrain(argF("screen", cfg.screenOffS), 10.0f, 250.0f);
-  if (server.hasArg("usescale")) cfg.useScale = server.arg("usescale") == "1";
+  if (LOAD_CELL_CONNECTED && server.hasArg("usescale")) cfg.useScale = server.arg("usescale") == "1";
   saveSettings();
   logEvent("Settings saved");
   ok("Saved");
 }
 
-void apiTare()     { if (fs.busy) return fail("Feeding"); scaleTare() ? ok("Bowl set to 0 g") : fail("Scale not found"); }
+void apiTare()     { if (feedStatus.busy) return fail("Feeding"); scaleTare() ? ok("Bowl set to 0 g") : fail("Scale not found"); }
 void apiScaleCal() {
-  if (fs.busy) return fail("Feeding");
+  if (feedStatus.busy) return fail("Feeding");
   float w = argF("w", 0);
   scaleCalibrate(w) ? ok("Scale calibrated") : fail("Put the weight in the bowl first (tare the empty bowl before)");
 }
 void apiJog() {
-  if (fs.busy) return fail("Feeding");
-  bool fwd = server.arg("d") != "b";
-  jogBusy = true;                                  // a scheduled feed waits until this test turn is done
+  if (mode != FeederMode::Automatic) return fail("Select Wi-Fi on the feeder to enable the motor");
+  if (feedStatus.busy || xSemaphoreTake(motorMutex, 0) != pdTRUE) return fail("Motor busy");
+  const bool fwd = server.arg("d") != "b";
+  jogBusy = true;
+  abortMove = false;
   sensorCheck();
-  MoveResult r = augerMove(fwd ? 1.0f : -1.0f, cfg.rpm);
+  const MoveResult result = augerMove(fwd ? 1.0f : -1.0f, cfg.rpm);
   jogBusy = false;
-  String msg = String(fwd ? "Test turn forward" : "Test turn back") + (r == MOVE_STALL ? ": STUCK" : ": ok");
-  logEvent(msg); ok(msg);
+  xSemaphoreGive(motorMutex);
+  const String message = String(fwd ? "Test turn forward" : "Test turn back")
+    + (result == MOVE_STALL ? ": jammed" : result == MOVE_ABORT ? ": interrupted" : ": ok");
+  logEvent(message);
+  if (result == MOVE_OK) ok(message);
+  else fail(message);
 }
 void apiStop()  { abortMove = true; ok("Stopping"); }
-void apiClear() { fs.alarm = ALARM_NONE; logEvent("Alarm cleared"); ok("Cleared"); }
+void apiClear() { feedStatus.alarm = ALARM_NONE; logEvent("Alarm cleared"); ok("Cleared"); }
 void apiTime() {
   long e = server.arg("epoch").toInt();
   if (e < 1704067200) return fail("Bad time");
   struct timeval tv = { (time_t)e, 0 };
-  settimeofday(&tv, nullptr);
-  rtcFromClock();
-  logEvent("Clock set from the phone");
-  ok("Clock set");
+  if (settimeofday(&tv, nullptr) != 0) return fail("Could not set ESP32 time");
+  const bool saved = rtcFromClock();
+  if (!saved) {
+    logEvent("Phone time set, DS3231 write failed");
+    return fail("ESP32 time set, but DS3231 did not save it. Check its wiring and retry.");
+  }
+  logEvent("Phone time verified on DS3231");
+  ok("Clock set and verified on DS3231");
 }
 void apiWifi() {
   if (server.hasArg("ssid")) strlcpy(cfg.wifiSsid, server.arg("ssid").c_str(), sizeof(cfg.wifiSsid));

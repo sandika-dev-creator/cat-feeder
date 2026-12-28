@@ -42,10 +42,10 @@ Read it from the top the first time. Each part says *what*, *why* and *how*.
 | Tank-empty warning | Auger turned freely but (almost) no food arrived |
 | Bowl checks | Bowl lifted off: no feeding. Bowl still full at meal time: the meal is skipped |
 | Eating tracker | Logs how many grams the cat ate between meals |
-| Daily limit | Never more than X g a day, even with button and web feeds |
+| Daily limit | Scheduled meals and web feeds respect the daily limit. A manual turn is recorded in the estimated total. |
 | Clock without Wi-Fi | DS3231 module with a coin battery (on the I2C wires); set from the internet or your phone |
-| Wi-Fi only when wanted | Short press = Wi-Fi on for 15 min. Your Wi-Fi, or the feeder's own hotspot |
-| Kitten-proof button | Feeding needs a **3-second hold** |
+| Wi-Fi only when wanted | Select Wi-Fi in the startup menu. Your Wi-Fi, or the feeder’s hotspot. |
+| Startup menu | Single click moves. Holding for one second selects **Manual** or **Wi-Fi**. |
 | OLED screen | Clock, next meal, bowl, today's total, alarms. Turns off after 60 s (no burn-in) |
 | Survives power cuts | Settings and today's totals live in flash; a meal is never given twice |
 | Updates over Wi-Fi | Arduino IDE "network port" while Wi-Fi is on (OTA) |
@@ -61,9 +61,9 @@ Read it from the top the first time. Each part says *what*, *why* and *how*.
 
 | Library | Author | Used for |
 |---|---|---|
-| FastAccelStepper | gin66 | motor pulses in the background, smooth start and stop |
-| HX711 | Bogdan Necula (bogde) | load cell |
-| Adafruit SSD1306 | Adafruit | OLED (it also asks to install **Adafruit GFX**: say yes) |
+| HX711 | Bogdan Necula (bogde) | Optional. Install when enabling the load cell. |
+| U8g2 | olikraus | Firmware display: 1.3-inch SH1106. |
+| Adafruit SSD1306 + Adafruit GFX | Adafruit | Only for the older SSD1306 hardware test. |
 
 Everything else (Wi-Fi, web server, flash storage, OTA, mDNS) is part of the ESP32 package.
 
@@ -127,13 +127,14 @@ Only continue when all 9 tests pass.
 
 1. Open `cat_feeder_v2/cat_feeder_v2.ino`. The other files (`config.h`, `auger.h` and so on) open as tabs: they belong together.
 2. Optionally change in `config.h`: `OTA_PASS` (password for updates over Wi-Fi). **Never** put your home Wi-Fi password in the code: you type it on the web page and it is kept only inside the feeder.
-3. Upload. The OLED shows "Cat feeder" and then the clock.
-4. **First start, no clock yet:** the feeder switches Wi-Fi on by itself.
+3. Upload. The OLED shows **Manual** and **Wi-Fi**. Single-click to move the highlight, then hold for one second to select.
+4. **Select Wi-Fi** to enable the web page and scheduled feeding.
    - No home Wi-Fi is saved yet, so it makes its own hotspot **"CatFeeder"**, password **catfeeder123**.
    - Connect your phone to it and open **http://192.168.4.1**.
-   - The page sends your phone's time to the feeder: the clock is set and stored in the DS3231.
+   - Wi-Fi stays off at boot even if the clock is unset. Select **Wi-Fi** to set the clock and enable automatic feeding.
+   - The page tries the phone time once if the clock is unset. You can also use **Settings → Clock → Set clock from phone**. A success message means the DS3231 was read back.
 5. On the page, **Settings > Wi-Fi**: type your home Wi-Fi name and password, and a new hotspot password. Save.
-   - From now on a short button press connects to your Wi-Fi. The OLED shows the IP address, and **http://catfeeder.local** also works on most phones and PCs.
+   - Next time, selecting Wi-Fi connects to your saved network. The OLED shows the IP address, and **http://catfeeder.local** also works on most phones and PCs.
 6. **Meals:** set the times and grams, then save.
 
 ---
@@ -141,6 +142,8 @@ Only continue when all 9 tests pass.
 ## 6. Calibration
 
 ### 6.1 The scale (once)
+After fitting the load cell, set LOAD_CELL_CONNECTED to 1 in config.h, install HX711, and upload again. With the flag off, scheduled and web feeds estimate grams by counting auger turns.
+
 1. Put the **empty bowl** on the plate. Web page: **Tare**. The bowl now reads 0 g.
 2. Put a **known weight** in the bowl (a 100 g weight, or something you weighed on a kitchen scale). Type its weight and press **Calibrate scale**.
 3. Check: take the weight out (0 g), put it back (100 g). Within ±1 g is good.
@@ -152,8 +155,8 @@ Only continue when all 9 tests pass.
 - If you change the kibble brand, it re-learns by itself.
 
 ### 6.3 The angle sensor direction (automatic)
-- The first time the motor feeds, the feeder learns whether the AS5600 counts up or down. It is saved: nothing to do.
-- If you later turn the magnet or the sensor around, set `sensorSign` back to 0 by flashing once with `SETTINGS_VERSION` raised (this also resets all settings), or simply let a "stuck" warning tell you.
+- The first time the motor feeds, the feeder learns whether the AS5600 counts up or down. It learns again at each power-up.
+- If the magnet or sensor orientation changes, restart so the feeder learns it again.
 
 ### 6.4 Fine-tuning a portion
 - **Food still falling** (default 1.5 g): if meals always come out 1–2 g too heavy, raise it; too light, lower it.
@@ -167,15 +170,17 @@ Only continue when all 9 tests pass.
 ### The mode button
 | Action | What happens |
 |---|---|
-| Short press | Screen on, Wi-Fi on for 15 minutes, clears an alarm |
-| **Hold 3 seconds** | Feeds one portion (the first meal's grams). The screen counts 3, 2, 1 |
-| Let go before 3 s | Nothing. A paw that taps the button does nothing |
+| Single click in the menu | Moves between Manual and Wi-Fi after a short pause. |
+| Hold for one second with Manual highlighted | Runs one forward turn, stops, then returns to the menu. |
+| Hold for one second with Wi-Fi highlighted | Starts the existing web dashboard and enables scheduled feeding. |
+| Click on the Wi-Fi screen while idle | Returns to the menu and pauses scheduled feeding. |
+
+Manual stops early if the AS5600 detects a jam. A manual turn is counted in the day’s estimated total.
 
 ### The OLED screen
-- **Normal:** big clock, "Next 18:00 20 g", "Bowl 12 g Today 45", and the Wi-Fi state or IP address.
-- **Feeding:** "FEEDING", "12 / 20 g" and a bar.
-- **Alarm:** the bottom line blinks, e.g. "! Auger jammed". It stays on until cleared (short press, or the page).
-- It turns off after 60 s without a press. An alarm keeps it on.
+- **Menu:** Manual, Wi-Fi, live DS3231 time, and a DOWN indicator when GPIO13 reads LOW.
+- **Manual:** current turn, completed turn, or a fault.
+- **Automatic:** clock, next meal, Wi-Fi address, feeding or alarm status.
 
 ### Alarms
 | Alarm | Meaning | What to do |
@@ -206,7 +211,7 @@ flowchart LR
   end
   V -. reads .-> F
 ```
-- The motor pulses are made by **FastAccelStepper** in the background (hardware timer), so neither task has to make each step.
+- The feed worker sends STEP pulses directly, with a speed ramp and short yields to the OLED/web loop.
 - The feed runs in **feedTask**. While the auger turns, `loop()` keeps the screen, the button and the web page alive.
 - The AS5600, the OLED and the DS3231 clock share the I2C wires. A **mutex** (`i2cMutex`) makes sure only one uses them at a time.
 - The log and the "last result" text are shared too and protected by `textMutex`.
@@ -280,9 +285,11 @@ every 6 hours -> read the DS3231 again (the ESP32's own clock drifts a little)
 ```
 
 ### 8.9 Wi-Fi life cycle
-`OFF -> (short press) -> CONNECTING -> home Wi-Fi OK  (or after 20 s -> own HOTSPOT) -> (15 min without use) -> OFF`
+`OFF -> (select Wi-Fi) -> CONNECTING -> home Wi-Fi OK  (or after 20 s -> own HOTSPOT) -> (15 min without use) -> OFF`
 
-Any use of the web page, or a phone connected to the hotspot, resets the 15 minutes.
+Dashboard requests reset the 15-minute timer. Close the dashboard when finished. A device connected to the hotspot alone does not keep it awake. Scheduled feeding continues after the radio turns off.
+
+For wireless updates, select Wi-Fi while idle and connect the laptop to the same network. In Arduino IDE choose Tools > Port > catfeeder (network port), click Upload and enter OTA_PASS from config.h. Use an OTA-capable partition scheme. After reboot select Wi-Fi again to resume automatic feeding.
 
 ---
 
@@ -303,7 +310,7 @@ Any use of the web page, or a phone connected to the hotspot, resets the 15 minu
 | Home Wi-Fi name, password, hotspot password | empty, empty, catfeeder123 | |
 
 ### In the code (`config.h`, needs a new upload)
-Pins, microstepping (8), `DIR_FORWARD_HIGH`, stall limit 40°, 3 release tries, 3 s hold, 15 min Wi-Fi time, time zone, `OTA_PASS`.
+Pins, microstepping (4), `DIR_FORWARD_HIGH`, stall limit 40°, 3 release tries, click timing, 15 min Wi-Fi time, time zone, `OTA_PASS`.
 
 ---
 
@@ -335,9 +342,7 @@ Parameters are sent as a normal form (`application/x-www-form-urlencoded`). Exam
 
 | Problem | Likely cause | Fix |
 |---|---|---|
-| Compile error "FastAccelStepper.h: No such file" | library missing | install it (section 2) |
 | Compile error in `esp_sntp.h` / `sntp_get_sync_status` | very old ESP32 package | update the ESP32 board package |
-| Compile error about `setDelayToEnable` | old FastAccelStepper | update the library |
 | Upload fails | boot mode | hold the ESP32's BOOT button while it says "Connecting..." |
 | Keeps restarting ("Brownout") | weak 5 V | check the buck converter (5.0 V) and the 12 V adapter (2 A) |
 | "STALL" on every feed, but the auger turns | wrong sensor direction learned, or magnet slipping | reset `sensorSign` (section 6.3); glue the magnet |
@@ -363,7 +368,7 @@ Parameters are sent as a normal form (`application/x-www-form-urlencoded`). Exam
 | `config.h` | pins and fixed numbers | everything |
 | `settings.h` | `Settings cfg` (flash), `DayState day` | everything |
 | `clock_ds3231.h` | DS3231 driver (I2C, 0x68), ESP32 clock, `timeText()` | feeder, display, net |
-| `auger.h` | FastAccelStepper, AS5600, `augerMove()` (the stall check) | feeder, net (jog) |
+| `auger.h` | STEP pulses, AS5600, `augerMove()` (the stall check) | feeder, net (jog) |
 | `scale.h` | HX711, tare, calibration, smoothing | feeder, display, net |
 | `feeder.h` | `feedTask`, `doFeed()`, release, alarms, log, schedule | loop, net, display |
 | `display.h` | OLED screens | loop |
@@ -393,12 +398,12 @@ All `.h` files are included **once**, by the `.ino`, in the order shown there. T
 1. Compiles without warnings.
 2. Hardware test sketch: all 9 pass.
 3. Feed 20 g with the scale: 18–22 g arrives, the log says so.
-4. Hold the auger by hand (gloves!) during a feed: "Stuck: release try 1..3", then "JAMMED", alarm on the OLED.
+4. Check a jam with a suitable test fixture, keeping hands away from the auger: "Stuck: release try 1..3", then "JAMMED", alarm on the OLED.
 5. Empty tank: "tank empty?" after about 1.5 × the expected turns.
 6. Lift the bowl, press Feed: "bowl not on the plate".
 7. Power off during a feed, power on: no second feed in the same minute, today's total kept.
-8. Wi-Fi: short press, page opens, 15 minutes later Wi-Fi off.
-9. Hold the button 2 s and let go: nothing. Hold 3 s: feed.
+8. Select Wi-Fi, open the page, and confirm the idle Wi-Fi timeout.
+9. Verify that a single click only changes the highlight, and a one-second hold on Manual runs one forward turn.
 
 ### Known limits
 - One scale reading per pulse is taken while the bowl may still be moving a little. Food still falling covers this.

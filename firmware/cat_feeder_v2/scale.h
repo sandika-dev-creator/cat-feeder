@@ -11,9 +11,6 @@
 //  number jump, so the feeding code waits for a short calm moment before it trusts it.
 // ============================================================================
 #pragma once
-#include <HX711.h>
-
-HX711 hx;
 struct Scale {
   bool   present = false;    // HX711 answers
   long   raw = 0;            // last raw reading
@@ -22,8 +19,13 @@ struct Scale {
   uint32_t lastReadMs = 0;
 } scale;
 
+#if LOAD_CELL_CONNECTED
+#include <HX711.h>
+HX711 hx;
+
 void scaleInit() {
   hx.begin(PIN_HX_DT, PIN_HX_SCK);
+  pinMode(PIN_HX_DT, INPUT_PULLUP);
   uint32_t t0 = millis();
   while (!hx.is_ready() && millis() - t0 < 1000) delay(10);
   scale.present = hx.is_ready();
@@ -89,3 +91,12 @@ float scaleSettled(uint32_t maxMs) {
   }
   return scale.fastG;
 }
+
+#else
+void scaleInit() {}
+void scaleUpdate() {}
+bool scaleUsable() { return false; }
+bool scaleTare() { return false; }
+bool scaleCalibrate(float) { return false; }
+float scaleSettled(uint32_t) { return 0.0f; }
+#endif

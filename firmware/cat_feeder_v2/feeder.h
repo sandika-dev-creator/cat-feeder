@@ -19,6 +19,7 @@
 //  working while the motor turns. Other parts ask for a feed with requestFeed().
 // ============================================================================
 #pragma once
+#include <atomic>
 
 enum Alarm : uint8_t { ALARM_NONE, ALARM_JAM, ALARM_EMPTY, ALARM_SENSOR };
 const char* alarmText(Alarm a) {
@@ -35,11 +36,13 @@ struct FeedStatus {
   volatile float targetG = 0, deliveredG = 0;
   volatile Alarm alarm = ALARM_NONE;
   String lastResult = "";      // read and written only while holding textMutex
-} fs;
+} feedStatus;
 SemaphoreHandle_t textMutex;   // the log and lastResult are used by two tasks: one at a time
 
-struct FeedRequest { float grams; uint8_t source; };   // source: 0 = schedule, 1 = button, 2 = web
-const char* sourceName[] = {"Meal", "Button", "Web"};
+enum class FeedSource : uint8_t { Schedule, Web, Manual };
+enum class ManualStatus : uint8_t { Running, Complete, Jammed, Interrupted };
+std::atomic<ManualStatus> manualStatus{ManualStatus::Complete};
+struct FeedRequest { float grams; FeedSource source; };
 QueueHandle_t feedQueue;
 
 // ---------- event log (newest first on the web page) ----------
@@ -56,13 +59,13 @@ void logEvent(const String& msg) {
 }
 void setResult(const String& s) {
   xSemaphoreTake(textMutex, portMAX_DELAY);
-  fs.lastResult = s;
+  feedStatus.lastResult = s;
   xSemaphoreGive(textMutex);
   logEvent(s);
 }
 String getResult() {
   xSemaphoreTake(textMutex, portMAX_DELAY);
-  String s = fs.lastResult;
+  String s = feedStatus.lastResult;
   xSemaphoreGive(textMutex);
   return s;
 }
@@ -78,16 +81,46 @@ void newDayIfNeeded() {
   }
 }
 
-bool requestFeed(float grams, uint8_t source) {
+bool requestFeed(float grams, FeedSource source) {
   if (grams <= 0 || grams > 200) return false;
   FeedRequest r{grams, source};
   return xQueueSend(feedQueue, &r, 0) == pdTRUE;
 }
 
+bool requestManualTurn() {
+  manualStatus.store(ManualStatus::Running);
+  const FeedRequest request{0, FeedSource::Manual};
+  if (xQueueSend(feedQueue, &request, 0) == pdTRUE) return true;
+  manualStatus.store(ManualStatus::Interrupted);
+  return false;
+}
+
+void doManualTurn() {
+  newDayIfNeeded();
+  sensorCheck();
+  float degrees = 0;
+  const MoveResult result = augerMove(1.0f, MANUAL_RPM, &degrees);
+  const float turns = result == MOVE_OK ? 1.0f : constrain(degrees / 360.0f, 0.0f, 1.0f);
+  day.givenG += turns * cfg.gramsPerTurn;
+  saveDay();
+
+  if (result == MOVE_STALL) {
+    feedStatus.alarm = ALARM_JAM;
+    setResult("Manual: auger jammed");
+    manualStatus.store(ManualStatus::Jammed);
+  } else if (result != MOVE_OK) {
+    setResult("Manual: turn interrupted");
+    manualStatus.store(ManualStatus::Interrupted);
+  } else {
+    setResult("Manual: one forward turn");
+    manualStatus.store(ManualStatus::Complete);
+  }
+}
+
 // ---------- release a stuck auger ----------
 // Turn back half a turn, wait, then try one forward turn slowly. Up to JAM_RETRIES times.
 bool releaseJam() {
-  for (int k = 1; k <= JAM_RETRIES; k++) {
+  for (int k = 1; k <= JAM_RETRIES && !abortMove; k++) {
     logEvent("Stuck: release try " + String(k));
     augerMove(-JAM_BACKOFF_TURN, RETRY_RPM);      // stall while going back is ignored: we only want room
     vTaskDelay(pdMS_TO_TICKS(400));
@@ -98,9 +131,8 @@ bool releaseJam() {
 
 // ---------- one feed ----------
 void doFeed(const FeedRequest& r) {
-  while (jogBusy) vTaskDelay(pdMS_TO_TICKS(50));   // never drive the motor from two places at once
   newDayIfNeeded();
-  String who = sourceName[r.source];
+  const String who = r.source == FeedSource::Schedule ? "Meal" : "Web";
 
   // 1. checks
   if (clockValid() && day.givenG + r.grams > cfg.dailyMaxG + 0.5f) {
@@ -110,18 +142,18 @@ void doFeed(const FeedRequest& r) {
   if (useScale && scale.bowlG < BOWL_MISSING_G) {
     setResult(who + ": skipped, bowl not on the plate"); return;
   }
-  if (useScale && r.source == 0 && scale.bowlG >= cfg.maxInBowlG) {
+  if (useScale && r.source == FeedSource::Schedule && scale.bowlG >= cfg.maxInBowlG) {
     setResult(who + ": skipped, bowl still has " + String(scale.bowlG, 0) + " g"); return;
   }
   sensorCheck();
   if (!sensor.present || !sensor.magnetOk) logEvent("Warning: angle sensor not ready, feeding without jam check");
 
-  fs.busy = true; fs.targetG = r.grams; fs.deliveredG = 0;
-  abortMove = false;
+  feedStatus.targetG = r.grams;
+  feedStatus.deliveredG = 0;
 
   // 2. start weight (and what the cat ate since the last feed)
   float w0 = useScale ? scaleSettled(2000) : 0;
-  if (useScale && r.source == 0 && !isnan(day.afterFeedG) && day.afterFeedG - w0 > 1)
+  if (useScale && r.source == FeedSource::Schedule && !isnan(day.afterFeedG) && day.afterFeedG - w0 > 1)
     logEvent("Since the last feed the cat ate " + String(day.afterFeedG - w0, 0) + " g");
 
   // 3. pulses
@@ -131,8 +163,8 @@ void doFeed(const FeedRequest& r) {
   bool jammed = false;
   while (turnsDone < maxTurns && !abortMove) {
     if (useScale) {
-      fs.deliveredG = scale.fastG - w0;
-      if (fs.deliveredG >= r.grams - cfg.inFlightG) break;
+      feedStatus.deliveredG = scale.fastG - w0;
+      if (feedStatus.deliveredG >= r.grams - cfg.inFlightG) break;
     }
     float fwd = useScale ? cfg.fwdTurn : min(cfg.fwdTurn, maxTurns - turnsDone + cfg.backTurn);
     float deg = 0;
@@ -140,7 +172,7 @@ void doFeed(const FeedRequest& r) {
     if (m == MOVE_ABORT) break;
     if (m == MOVE_STALL) {
       turnsDone += max(0.0f, deg / 360.0f);
-      if (!releaseJam()) { jammed = true; break; }   // 4. release failed
+      if (!releaseJam()) { jammed = !abortMove; break; }   // 4. release failed
       turnsDone += cfg.fwdTurn;
     } else {
       turnsDone += fwd;
@@ -159,19 +191,19 @@ void doFeed(const FeedRequest& r) {
     delivered = max(0.0f, turnsDone) * cfg.gramsPerTurn;   // an estimate only
   }
   if (delivered < 0) delivered = 0;
-  fs.deliveredG = delivered;
+  feedStatus.deliveredG = delivered;
 
   // 6. alarms
   String result;
   if (jammed) {
-    fs.alarm = ALARM_JAM;
+    feedStatus.alarm = ALARM_JAM;
     result = who + ": JAMMED after " + String(delivered, 0) + " g";
   } else if (useScale && !abortMove && turnsDone >= expectedTurns * 1.5f && delivered < r.grams * EMPTY_FRACTION) {
-    fs.alarm = ALARM_EMPTY;
+    feedStatus.alarm = ALARM_EMPTY;
     result = who + ": only " + String(delivered, 0) + " g came out - tank empty?";
   } else {
     result = who + ": " + String(delivered, 0) + " g" + (useScale ? "" : " (by turns)") + (abortMove ? " - stopped" : "");
-    if (fs.alarm == ALARM_EMPTY && delivered > r.grams * 0.7f) fs.alarm = ALARM_NONE;   // food again: clear
+    if (feedStatus.alarm == ALARM_EMPTY && delivered > r.grams * 0.7f) feedStatus.alarm = ALARM_NONE;   // food again: clear
   }
 
   // 7. learn grams per turn from a good, weighed feed
@@ -186,14 +218,20 @@ void doFeed(const FeedRequest& r) {
   if (useScale) day.afterFeedG = w0 + delivered;
   saveDay();
   setResult(result);
-  fs.busy = false;
-  abortMove = false;
 }
 
 void feedTask(void*) {
   FeedRequest r;
   for (;;) {
-    if (xQueueReceive(feedQueue, &r, portMAX_DELAY) == pdTRUE) doFeed(r);
+    if (xQueueReceive(feedQueue, &r, portMAX_DELAY) != pdTRUE) continue;
+    xSemaphoreTake(motorMutex, portMAX_DELAY);
+    abortMove = false;
+    feedStatus.busy = true;
+    if (r.source == FeedSource::Manual) doManualTurn();
+    else doFeed(r);
+    feedStatus.busy = false;
+    abortMove = false;
+    xSemaphoreGive(motorMutex);
   }
 }
 
@@ -209,7 +247,7 @@ void checkSchedule() {
     if (m.on && m.hour == t.tm_hour && m.minute == t.tm_min) {
       day.lastMealKey = key;                         // saved at once: a reboot in this minute cannot feed twice
       saveDay();
-      requestFeed(m.grams, 0);
+      requestFeed(m.grams, FeedSource::Schedule);
       return;
     }
   }

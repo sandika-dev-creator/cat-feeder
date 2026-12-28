@@ -58,23 +58,40 @@ bool rtcRead(struct tm& t) {
   return sane;
 }
 
-void rtcWrite(const struct tm& t) {
-  if (!rtcPresent || !i2cLock(200)) return;
+bool rtcWrite(const struct tm& t) {
+  if (!rtcPresent) rtcInit();
+  if (!rtcPresent || !i2cLock(200)) return false;
+
   Wire.beginTransmission(DS3231_ADDR);
   Wire.write(0x00);
   Wire.write(dec2bcd(t.tm_sec));
   Wire.write(dec2bcd(t.tm_min));
-  Wire.write(dec2bcd(t.tm_hour));                    // bit 6 = 0: 24-hour mode
+  Wire.write(dec2bcd(t.tm_hour));  // 24-hour mode
   Wire.write(dec2bcd(t.tm_wday == 0 ? 7 : t.tm_wday));
   Wire.write(dec2bcd(t.tm_mday));
   Wire.write(dec2bcd(t.tm_mon + 1));
   Wire.write(dec2bcd(t.tm_year % 100));
-  Wire.endTransmission();
-  Wire.beginTransmission(DS3231_ADDR);               // clear the "oscillator stopped" flag: the time is valid now
-  Wire.write(0x0F);
-  Wire.write(0x00);
-  Wire.endTransmission();
+  bool ok = Wire.endTransmission() == 0;
+
+  if (ok) {
+    // Enable battery-backed oscillation and clear OSF while preserving other bits.
+    Wire.beginTransmission(DS3231_ADDR);
+    Wire.write(0x0E);
+    ok = Wire.endTransmission(false) == 0 &&
+         Wire.requestFrom((uint8_t)DS3231_ADDR, (uint8_t)2) == 2;
+    if (ok) {
+      const uint8_t control = Wire.read();
+      const uint8_t status = Wire.read();
+      Wire.beginTransmission(DS3231_ADDR);
+      Wire.write(0x0E);
+      Wire.write(control & 0x7F);
+      Wire.write(status & 0x7F);
+      ok = Wire.endTransmission() == 0;
+    }
+  }
+
   i2cUnlock();
+  return ok;
 }
 
 // ---------- the ESP32's own clock ----------
@@ -107,9 +124,11 @@ bool clockFromRtc() {
 }
 
 // Called after an internet time sync or a time set from the phone: store it in the DS3231.
-void rtcFromClock() {
-  struct tm t;
-  if (localNow(t)) rtcWrite(t);
+bool rtcFromClock() {
+  struct tm t, stored;
+  if (!localNow(t) || !rtcWrite(t) || !rtcRead(stored)) return false;
+  const double difference = difftime(mktime(&stored), mktime(&t));
+  return difference >= 0 && difference <= 2;
 }
 
 String timeText(const char* fmt = "%H:%M") {

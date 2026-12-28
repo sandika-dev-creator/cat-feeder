@@ -2,7 +2,7 @@
 //  auger.h  -  the motor (A4988 + NEMA 17) and the angle sensor (AS5600).
 //
 //  THE IDEA (plain words)
-//  The motor is told: "turn 1600 steps" (= 1 auger turn). A stepper motor cannot tell if it really
+//  The motor is told: "turn 800 steps" (= 1 auger turn). A stepper motor cannot tell if it really
 //  turned: when kibble jams the auger, the motor just slips ("skips steps") and buzzes.
 //  The AS5600 sensor looks at a magnet on the end of the auger and reports the REAL angle.
 //  While the motor turns, we compare every 10 ms:
@@ -10,17 +10,13 @@
 //  If the auger falls behind by more than STALL_LAG_DEG (40 degrees), it is stuck.
 //  Then the "release" routine (in feeder.h) turns backwards a little and tries again, slower.
 //
-//  The motor itself is driven by the FastAccelStepper library: it makes the step pulses in the
-//  background with hardware timers, with smooth speed-up and slow-down, so the rest of the program
-//  (web page, screen, button) keeps running while the motor turns.
+//  The feed worker sends STEP pulses directly and yields between pulses.
 // ============================================================================
 #pragma once
 #include <Wire.h>
-#include <FastAccelStepper.h>
 
-FastAccelStepperEngine engine;
-FastAccelStepper* stepper = nullptr;
-SemaphoreHandle_t i2cMutex;          // the AS5600, the OLED and the DS3231 clock share the I2C wires: one at a time
+SemaphoreHandle_t i2cMutex;    // AS5600, OLED and DS3231 share the bus
+SemaphoreHandle_t motorMutex;  // serialize feeds and web jogs
 
 // ---------- AS5600 ----------
 struct Sensor {
@@ -59,8 +55,8 @@ static int as5600Status() {                // register 0x0B: bit 5 magnet detect
 void sensorCheck() {
   int st = as5600Status();
   sensor.present = st >= 0;
-  sensor.magnetOk = sensor.present && (st & 0x20) && !(st & 0x18);
-  int raw = as5600Read16(0x0C);            // RAW ANGLE, 0..4095 for 0..360 degrees
+  int raw = as5600Read16(0x0C);
+  sensor.magnetOk = sensor.present && (st & 0x20) && !(st & 0x18) && raw >= 0;            // RAW ANGLE, 0..4095 for 0..360 degrees
   if (raw >= 0) sensor.lastRaw = raw & 0x0FFF;
 }
 
@@ -82,78 +78,85 @@ float sensorAngle360() { return sensor.lastRaw * 360.0f / 4096.0f; }
 
 // ---------- motor ----------
 void motorInit() {
-  engine.init();
-  stepper = engine.stepperConnectToPin(PIN_STEP);
-  if (!stepper) { Serial.println("ERROR: stepper pin not usable"); return; }
-  stepper->setDirectionPin(PIN_DIR, DIR_FORWARD_HIGH);
-  stepper->setEnablePin(PIN_EN, true);     // true = the driver is ON when EN is LOW (A4988)
-  stepper->setAutoEnable(true);            // power the motor only while it moves: quiet and cool
-  stepper->setDelayToEnable(2000);         // us: driver wakes up before the first step
-  stepper->setDelayToDisable(200);         // ms: holds briefly after a move, then switches off
-  stepper->setAcceleration(ACCEL_STEPS_S2);
+  pinMode(PIN_DIR, OUTPUT);
+  digitalWrite(PIN_DIR, DIR_FORWARD_HIGH ? HIGH : LOW);
 }
 
-uint32_t rpmToHz(float rpm) { return (uint32_t)(rpm * STEPS_PER_REV / 60.0f); }
-
 enum MoveResult { MOVE_OK, MOVE_STALL, MOVE_ABORT };
-volatile bool abortMove = false;           // set by the web page ("stop") to stop the motor at once
-volatile bool jogBusy = false;             // a test turn from the web page is running
+volatile bool abortMove = false;
+volatile bool jogBusy = false;
 
-// Turns the auger `turns` (negative = backwards) at `rpm`, watching the sensor.
-// Returns MOVE_STALL as soon as the auger falls behind the motor by more than STALL_LAG_DEG.
-// `progressDeg` (optional) receives how far the auger really turned, in degrees.
+// A move owns motorMutex. Each pulse counts toward the requested turn even
+// when the AS5600 is absent. With feedback available, stop if the shaft lags.
 MoveResult augerMove(float turns, float rpm, float* progressDeg = nullptr) {
-  if (!stepper) return MOVE_ABORT;
-  long steps = lroundf(turns * STEPS_PER_REV);
-  if (steps == 0) return MOVE_OK;
-  float dir = steps > 0 ? 1.0f : -1.0f;
+  const long steps = lroundf(turns * STEPS_PER_REV);
+  const long count = labs(steps);
+  if (progressDeg) *progressDeg = 0;
+  if (abortMove) return MOVE_ABORT;
+  if (count == 0) return MOVE_OK;
 
-  bool watch = sensor.present && sensor.magnetOk;
-  if (watch) sensorUpdate();
-  float act0 = sensor.totalDeg;
-  int32_t pos0 = stepper->getCurrentPosition();
-
-  stepper->setSpeedInHz(rpmToHz(rpm));
-  stepper->move(steps);
-
+  const bool forward = steps > 0;
+  const bool watch = sensor.present && sensor.magnetOk && sensorUpdate();
+  const float startAngle = sensor.totalDeg;
+  const float maxRate = rpm * STEPS_PER_REV / 60.0f;
   MoveResult result = MOVE_OK;
-  bool signLearned = cfg.sensorSign != 0;
-  while (stepper->isRunning()) {
-    vTaskDelay(pdMS_TO_TICKS(SENSOR_SAMPLE_MS));
-    if (abortMove) { stepper->forceStop(); result = MOVE_ABORT; break; }
-    if (!watch) continue;
-    if (!sensorUpdate()) continue;                        // one bad read: just try again next time
+  long sent = 0;
 
-    float cmdDeg = (stepper->getCurrentPosition() - pos0) * 360.0f / STEPS_PER_REV;   // where the motor is
-    float actDeg = sensor.totalDeg - act0;                                             // where the auger is
-    if (fabsf(cmdDeg) < STALL_MIN_MOVE_DEG) continue;
+  digitalWrite(PIN_DIR, forward == DIR_FORWARD_HIGH ? HIGH : LOW);
+  digitalWrite(PIN_EN, LOW);
+  vTaskDelay(pdMS_TO_TICKS(2));
+  uint32_t lastSample = millis();
 
-    if (!signLearned) {
-      // The very first time: find out whether the sensor counts up or down when the auger feeds.
-      if (fabsf(cmdDeg) >= 90.0f) {
-        if (fabsf(actDeg) >= 45.0f) {
-          cfg.sensorSign = (actDeg * cmdDeg > 0) ? 1 : -1;
-          signLearned = true;
-          saveSettings();
-          Serial.printf("Sensor direction learned: %d\n", cfg.sensorSign);
-        } else {                                         // motor turned 90 degrees, auger not even 45: stuck
-          stepper->forceStop(); result = MOVE_STALL; break;
-        }
+  while (sent < count && !abortMove) {
+    const long rampSteps = min(sent + 1, count - sent);
+    const float rate = min(maxRate, sqrtf(2.0f * ACCEL_STEPS_S2 * rampSteps));
+    const uint32_t periodUs = lroundf(1000000.0f / rate);
+    const uint32_t startUs = micros();
+
+    digitalWrite(PIN_STEP, HIGH);
+    delayMicroseconds(5);
+    digitalWrite(PIN_STEP, LOW);
+    ++sent;
+
+    if (watch && millis() - lastSample >= SENSOR_SAMPLE_MS) {
+      lastSample = millis();
+      if (!sensorUpdate()) {
+        result = MOVE_ABORT;
+        break;
       }
-      continue;
+
+      const float expected = sent * (360.0f / STEPS_PER_REV);
+      const float actual = sensor.totalDeg - startAngle;
+      if (!cfg.sensorSign && expected >= 90.0f && fabsf(actual) >= 45.0f) {
+        cfg.sensorSign = (actual > 0) == forward ? 1 : -1;
+      }
+      const float travel = cfg.sensorSign
+        ? cfg.sensorSign * actual * (forward ? 1.0f : -1.0f) : fabsf(actual);
+      if (expected >= STALL_MIN_MOVE_DEG && expected - travel > STALL_LAG_DEG) {
+        result = MOVE_STALL;
+        break;
+      }
     }
 
-    float lag = (cmdDeg - cfg.sensorSign * actDeg) * dir;   // > 0: the auger is behind the motor
-    if (lag > STALL_LAG_DEG) {
-      stepper->forceStop();
-      result = MOVE_STALL;
-      Serial.printf("STALL: motor %.0f deg, auger %.0f deg\n", cmdDeg, cfg.sensorSign * actDeg);
-      break;
+    // Yield while there is time left for another FreeRTOS tick.
+    while (!abortMove) {
+      const uint32_t elapsed = micros() - startUs;
+      if (elapsed >= periodUs) break;
+      const uint32_t left = periodUs - elapsed;
+      if (left > 1500) vTaskDelay(1);
+      else {
+        delayMicroseconds(left);
+        break;
+      }
     }
   }
-  while (stepper->isRunning()) vTaskDelay(1);              // after forceStop(): wait until it has really stopped
-  // forceStop() leaves the motor's step counter where it stopped; keep it as is.
-  if (progressDeg) *progressDeg = watch && signLearned ? cfg.sensorSign * (sensor.totalDeg - act0)
-                                                       : (stepper->getCurrentPosition() - pos0) * 360.0f / STEPS_PER_REV;
+
+  digitalWrite(PIN_EN, HIGH);
+  if (abortMove && result == MOVE_OK) result = MOVE_ABORT;
+  if (progressDeg) {
+    *progressDeg = watch && cfg.sensorSign
+      ? cfg.sensorSign * (sensor.totalDeg - startAngle)
+      : sent * (forward ? 360.0f : -360.0f) / STEPS_PER_REV;
+  }
   return result;
 }

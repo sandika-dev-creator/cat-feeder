@@ -11,7 +11,9 @@ how the logic works, all settings, the web API, troubleshooting, and notes for t
 | `cat_feeder_a4988/` | Old program for the first A4988 test wiring (old pins). Kept for reference only. |
 | `a4988_as5600_motor_test/`, `a4988_motor_test/`, `esp32_board_test/` | Old bench tests from the A4988 stage. |
 
-Libraries for v2: **FastAccelStepper** (gin66), **HX711** (Bogdan Necula), **Adafruit SSD1306** + **Adafruit GFX**.
+Library for v2: **U8g2** (SH1106 OLED). Install **HX711** (Bogdan Necula) when enabling the load cell in config.h.
+
+At startup, one click moves the menu highlight and a one-second hold selects it. Manual runs one forward turn. Wi-Fi opens the existing dashboard and enables scheduled feeding.
 Board: **ESP32 Dev Module**, partition scheme **Default 4MB with spiffs**.
 
 Never put your real Wi-Fi password in the code: type it on the feeder's web page (it is stored only inside the feeder).

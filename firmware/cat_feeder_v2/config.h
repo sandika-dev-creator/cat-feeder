@@ -13,6 +13,7 @@
 #define PIN_SCL         17
 #define PIN_HX_DT        4   // HX711 load cell amplifier
 #define PIN_HX_SCK      15
+#define LOAD_CELL_CONNECTED 0  // Set to 1 after connecting the load cell and HX711
 // DS3231 clock module: on the same I2C wires (SDA 16, SCL 17), address 0x68. No pins of its own.
 #define PIN_BUTTON      13   // mode button to GND (internal pull-up)
 // NEVER use 26 or 27 for anything: on this board they sit on the I2C strips (SCL / SDA).
@@ -25,8 +26,9 @@
 #define FULL_STEPS_PER_REV   200     // NEMA 17, 1.8 degrees per step
 #define MICROSTEPS             4     // A4988: MS1 = GND, MS2 = 3.3 V, MS3 open -> 1/4
 #define STEPS_PER_REV  (FULL_STEPS_PER_REV * MICROSTEPS)   // 800 steps = 1 auger turn
-#define DIR_FORWARD_HIGH    true     // flip if food moves the wrong way (or swap one motor coil pair)
+#define DIR_FORWARD_HIGH    false    // LOW is forward on the assembled feeder
 #define ACCEL_STEPS_S2      1000     // soft start / stop
+#define MANUAL_RPM            15     // one forward turn from the OLED menu
 #define RETRY_RPM             15     // slower = stronger: used when freeing a jam
 
 // ---------- jam detection (AS5600 on the auger's end) ----------
@@ -46,8 +48,8 @@
 #define LEARN_RATE           0.20f   // how fast "grams per turn" follows real weighings (0 = never)
 
 // ---------- buttons, screen, Wi-Fi ----------
-#define HOLD_TO_FEED_MS     3000     // hold the button this long to feed (kitten-proof)
-#define SHORT_PRESS_MAX_MS   800
+#define BUTTON_DEBOUNCE_MS    20
+#define BUTTON_HOLD_MS       1000
 #define WIFI_ON_MINUTES       15     // Wi-Fi switches itself off after this long without use
 #define STA_TIMEOUT_MS     20000     // no home Wi-Fi after 20 s -> own hotspot
 #define AP_NAME   "CatFeeder"        // the feeder's own hotspot (when your Wi-Fi is not reachable)
@@ -61,4 +63,4 @@
 #define DEFAULT_AP_PASS   "catfeeder123"     // hotspot password, at least 8 characters
 #define OTA_PASS          "change-me"        // password for over-the-air updates from the Arduino IDE
 
-#define FW_VERSION  "2.1.0"
+#define FW_VERSION  "2.2.1"

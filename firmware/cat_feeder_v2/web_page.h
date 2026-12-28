@@ -1,9 +1,4 @@
-// ============================================================================
-//  web_page.h  -  the page the feeder shows in a browser (white + pale yellow, a drawn cat).
-//  The readable source is firmware/web/index.html: edit THAT file, check it in a browser
-//  (opened from disk it runs in "demo mode" with made-up numbers), then paste it between the
-//  R"HTML( and )HTML" marks below. The page uses only the web API (net.h) and needs no internet.
-// ============================================================================
+// Dashboard source: firmware/web/index.html
 #pragma once
 const char WEB_PAGE[] PROGMEM = R"HTML(<!doctype html>
 <html lang="en">
@@ -193,6 +188,10 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
     <div class="row" style="margin-top:10px"><span></span><button onclick="saveSettings()">Save</button></div>
   </details>
   <details>
+    <summary>Clock</summary>
+    <div class="row"><button onclick="syncPhoneTime()">Set clock from phone</button></div>
+  </details>
+  <details>
     <summary>Wi-Fi</summary>
     <div class="grid">
       <label for="w_ssid">Home Wi-Fi name</label><input id="w_ssid">
@@ -200,7 +199,7 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
       <label for="w_ap">Feeder hotspot password (8+)</label><input id="w_ap" type="password" placeholder="unchanged">
     </div>
     <div class="row" style="margin-top:10px"><button onclick="post('/api/wifioff')">Wi-Fi off now</button><button onclick="saveWifi()">Save</button></div>
-    <p class="sub">Wi-Fi switches itself off 15 minutes after you stop using this page. Press the feeder's button once to bring it back.</p>
+    <p class="sub">Wi-Fi switches itself off 15 minutes after you stop using this page. Select Wi-Fi on the feeder to bring it back.</p>
   </details>
 
   <footer id="foot">&nbsp;</footer>
@@ -223,6 +222,7 @@ async function post(url,body=''){
 }
 function step(d){grams=Math.min(60,Math.max(5,grams+d));$('g').textContent=grams+' g'}
 function feedNow(){post('/api/feed','g='+grams)}
+function syncPhoneTime(){return post('/api/time','epoch='+Math.floor(Date.now()/1000))}
 
 function pawSvg(full){return `<svg viewBox="0 0 20 20"><g fill="${full?'#3a3128':'none'}" stroke="#3a3128" stroke-width="1.5">
 <ellipse cx="10" cy="13" rx="5" ry="4"/><circle cx="4" cy="8" r="2"/><circle cx="8" cy="4.5" r="2"/><circle cx="12" cy="4.5" r="2"/><circle cx="16" cy="8" r="2"/></g></svg>`}
@@ -270,7 +270,7 @@ function render(){
   $('hero').classList.toggle('feeding',S.busy);
   $('food').setAttribute('opacity',S.scale&&S.bowl>2?Math.min(1,S.bowl/25):0);
   $('alarm').classList.toggle('on',!!S.alarm); $('alarmText').textContent=S.alarm; $('alarmHelp').textContent=HELP[S.alarm]||'';
-  $('feedBtn').disabled=S.busy; $('stopBtn').style.display=S.busy?'':'none';
+  $('feedBtn').disabled=S.busy||S.automatic===false; $('stopBtn').style.display=S.busy?'':'none';
   $('barBox').style.display=S.busy?'':'none'; $('bar').style.width=(S.target?Math.min(100,S.delivered/S.target*100):0)+'%';
   $('prog').textContent=S.busy?Math.round(S.delivered)+' / '+Math.round(S.target)+' g':'';
   $('lastTxt').textContent=S.last||'';
@@ -289,7 +289,7 @@ async function loadLog(){
 async function load(){
   try{
     S=demo?DEMO:await (await fetch('/api/status',{cache:'no-store'})).json();
-    if(!timeSent&&!demo&&(!S.clock||S.wifi==='hotspot')){timeSent=true;await post('/api/time','epoch='+Math.floor(Date.now()/1000))}
+    if(!timeSent&&!demo&&!S.clock){timeSent=true;await syncPhoneTime()}
     render();
   }catch(e){ if(!S){demo=true;S=DEMO;render();toast('Demo mode (not connected to the feeder)')} }
   loadLog();

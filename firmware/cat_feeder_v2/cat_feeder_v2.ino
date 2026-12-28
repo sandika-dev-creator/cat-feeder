@@ -1,115 +1,176 @@
-// ============================================================================
-//  CAT FEEDER  -  firmware v2 for the Veroboard v8
-//  ESP32 DevKit (30 pin) + A4988 + NEMA 17 auger + AS5600 + HX711 load cell + DS3231 + 0.96" OLED
-//
-//  READ GUIDE.md FIRST. It explains every part, how to install, test, calibrate and change this code.
-//
-//  Arduino IDE settings:  Board "ESP32 Dev Module", Partition scheme "Default 4MB with spiffs" (OTA needs 2 app slots)
-//  Libraries (Library Manager):  FastAccelStepper (gin66), HX711 (Bogdan Necula), Adafruit SSD1306, Adafruit GFX
-//
-//  The program in one picture:
-//     loop()  (core 1, never waits long)          feedTask  (core 1, its own task)
-//     - button: short = Wi-Fi on, hold 3 s = feed  - waits for a feed request
-//     - schedule check, once a second   --------->  - turns the auger in pulses, watches the angle sensor,
-//     - scale reading (HX711)                         frees jams, watches the weight, stops at the portion
-//     - screen (OLED), 4 x a second                 - writes the result to the log
-//     - Wi-Fi + web page + OTA (when Wi-Fi is on)
-// ============================================================================
+// Cat feeder v2 for the ESP32, A4988, AS5600, DS3231 and SH1106 OLED.
+// Tap to move, hold for one second to select.
 #include "config.h"
 #include "settings.h"
-#include "auger.h"          // also holds the I2C lock that the clock uses
+#include "auger.h"
 #include "clock_ds3231.h"
 #include "scale.h"
 #include "feeder.h"
+constexpr char OLED_TIME_FORMAT[] = "%H:%M:%S";
 #include "display.h"
 #include "net.h"
 
-// ---------- mode button ----------
-//  short press (< 0.8 s)   : wake the screen, switch Wi-Fi on, clear an alarm
-//  hold 3 s                : feed one portion (the first meal's grams). The screen counts 3-2-1.
-//  release before 3 s      : nothing (a paw touching the button does nothing)
-void buttonLoop() {
-  static uint32_t downAt = 0;
-  static bool fired = false;
-  static bool wasDown = false;
-  bool down = digitalRead(PIN_BUTTON) == LOW;
-  uint32_t now = millis();
+FeederMode mode = FeederMode::Menu;
+bool wifiSelected = false;
+bool buttonDown = false;
+String rtcMenuText = "Checking clock";
+uint32_t manualDoneAt = 0;
+bool showingManualResult = false;
 
-  if (down && !wasDown) { downAt = now; fired = false; screenWake(); }
-  if (down) {
-    uint32_t held = now - downAt;
-    if (held > SHORT_PRESS_MAX_MS && !fired) {
-      holdCountdown = (HOLD_TO_FEED_MS - min(held, (uint32_t)HOLD_TO_FEED_MS) + 999) / 1000;
-      if (held >= HOLD_TO_FEED_MS) {
-        fired = true;
-        holdCountdown = -1;
-        if (!fs.busy) requestFeed(cfg.meals[0].grams, 1);
-      }
-    }
+void chooseMenuOption() {
+  if (wifiSelected) {
+    mode = FeederMode::Automatic;
+    wifiOn();
+  } else {
+    mode = FeederMode::Manual;
+    showingManualResult = false;
+    requestManualTurn();
   }
-  if (!down && wasDown) {
-    uint32_t held = now - downAt;
-    holdCountdown = -1;
-    if (held >= 40 && held <= SHORT_PRESS_MAX_MS) {        // 40 ms: ignore contact bounce
-      if (fs.alarm != ALARM_NONE) { fs.alarm = ALARM_NONE; logEvent("Alarm cleared (button)"); }
-      wifiOn();
-    }
+}
+
+void buttonLoop() {
+  static bool rawDown = digitalRead(PIN_BUTTON) == LOW;
+  static bool stableDown = rawDown;
+  static bool pressed = false;
+  static uint32_t rawChangedAt = 0;
+  static uint32_t downAt = 0;
+
+  const uint32_t now = millis();
+  const bool down = digitalRead(PIN_BUTTON) == LOW;
+  if (down != rawDown) {
+    rawDown = down;
+    rawChangedAt = now;
   }
-  wasDown = down;
+
+  buttonDown = stableDown;
+  if (pressed && stableDown && rawDown && mode == FeederMode::Menu &&
+      now - downAt >= BUTTON_HOLD_MS) {
+    pressed = false;  // Consume the hold, including its eventual release.
+    chooseMenuOption();
+    return;
+  }
+  if (rawDown == stableDown || now - rawChangedAt < BUTTON_DEBOUNCE_MS) return;
+  stableDown = rawDown;
+  buttonDown = stableDown;
+  if (stableDown) {
+    pressed = mode != FeederMode::Manual;
+    downAt = rawChangedAt;
+    screenWake();
+    return;
+  }
+  if (!pressed) return;
+  pressed = false;
+  if (mode == FeederMode::Menu) {
+    if (rawChangedAt - downAt >= BUTTON_HOLD_MS) chooseMenuOption();
+    else wifiSelected = !wifiSelected;
+    return;
+  }
+
+  if (mode == FeederMode::Automatic) {
+    if (feedStatus.busy || jogBusy || uxQueueMessagesWaiting(feedQueue)) return;
+    wifiOff();
+    mode = FeederMode::Menu;
+    return;
+  }
+}
+
+// Read the hardware clock itself so menu seconds test the DS3231.
+void updateRtcMenu() {
+  if (!rtcPresent) rtcInit();
+  if (!rtcPresent) {
+    rtcMenuText = "RTC not found";
+    return;
+  }
+
+  struct tm reading;
+  if (!rtcRead(reading)) {
+    rtcMenuText = "Set clock via Wi-Fi";
+    return;
+  }
+
+  if (!clockValid()) setClockLocal(reading);
+  char text[16];
+  strftime(text, sizeof(text), OLED_TIME_FORMAT, &reading);
+  rtcMenuText = text;
 }
 
 void setup() {
-  // first thing: keep the motor driver OFF and STEP quiet while the rest starts up
   pinMode(PIN_EN, OUTPUT);   digitalWrite(PIN_EN, HIGH);
   pinMode(PIN_STEP, OUTPUT); digitalWrite(PIN_STEP, LOW);
-  Serial.begin(115200);
-  delay(200);
-  Serial.println("\nCat feeder " FW_VERSION);
-
   pinMode(PIN_BUTTON, INPUT_PULLUP);
-  i2cMutex  = xSemaphoreCreateMutex();
+  Serial.begin(115200);
+
+  i2cMutex = xSemaphoreCreateMutex();
   textMutex = xSemaphoreCreateMutex();
+  motorMutex = xSemaphoreCreateMutex();
   feedQueue = xQueueCreate(4, sizeof(FeedRequest));
 
-  setenv("TZ", TIMEZONE, 1);                      // local time = Sri Lanka
+  setenv("TZ", TIMEZONE, 1);
   tzset();
-
   loadSettings();
+  cfg.sensorSign = 0;  // Relearn with this build’s forward polarity.
   loadDay();
 
-  Wire.begin(PIN_SDA, PIN_SCL, 400000);
+  Wire.begin(PIN_SDA, PIN_SCL, 100000);
   displayInit();
   motorInit();
   sensorCheck();
   scaleInit();
   rtcInit();
 
-  bool clockOk = clockFromRtc();
-  logEvent(String("Start, firmware " FW_VERSION) + (clockOk ? ", clock ok" : ", CLOCK NOT SET: press the button for Wi-Fi"));
-  if (!sensor.present)       logEvent("AS5600 not found (check SDA/SCL wires)");
-  else if (!sensor.magnetOk) logEvent("AS5600: magnet not detected or wrong distance");
-  if (!scale.present)        logEvent("HX711 not found: feeding by turns");
-  if (!rtcPresent)           logEvent("DS3231 clock not found (check SDA/SCL wires)");
-  if (!oledOk)               Serial.println("OLED not found at 0x3C");
+  const bool clockOk = clockFromRtc();
+  logEvent(String("Start, firmware " FW_VERSION) + (clockOk ? ", clock ok" : ", clock not set"));
+  if (!sensor.present) logEvent("AS5600 not found");
+  else if (!sensor.magnetOk) logEvent("AS5600 magnet not detected or wrong distance");
+  if (!scale.present) logEvent("Feeding by turns (no scale)");
+  if (!oledOk) Serial.println("SH1106 OLED not found");
 
-  // the feed task: priority 2 (above loop) so the motor checks always run on time
   xTaskCreatePinnedToCore(feedTask, "feed", 8192, nullptr, 2, nullptr, 1);
-
-  if (!clockOk) wifiOn();                         // no time: switch Wi-Fi on so it can get it
+  updateRtcMenu();
+  displayUpdate(mode, wifiSelected, buttonDown, rtcMenuText, true);
 }
 
 void loop() {
   buttonLoop();
   scaleUpdate();
+
+  static uint32_t lastSecond = 0, lastScreen = 0, lastRtcSync = 0, lastRtcDisplay = 0;
+  const uint32_t now = millis();
   wifiLoop();
 
-  static uint32_t lastSecond = 0, lastScreen = 0, lastRtcSync = 0;
-  uint32_t now = millis();
-  if (now - lastSecond >= 1000) { lastSecond = now; checkSchedule(); }
-  if (now - lastScreen >= 250)  { lastScreen = now; displayUpdate(); }
-  if (now - lastRtcSync >= 6UL * 3600 * 1000) {   // every 6 hours: take the time from the DS3231 again
+  if (mode == FeederMode::Menu && now - lastRtcDisplay >= 1000) {
+    lastRtcDisplay = now;
+    updateRtcMenu();
+  }
+
+  if (mode == FeederMode::Automatic) {
+    if (now - lastSecond >= 1000) {
+      lastSecond = now;
+      checkSchedule();
+    }
+  } else if (mode == FeederMode::Manual && manualStatus.load() != ManualStatus::Running) {
+    if (!showingManualResult) {
+      manualDoneAt = now;
+      showingManualResult = true;
+    }
+    if (now - manualDoneAt >= 2200) mode = FeederMode::Menu;
+  }
+
+  static bool shownDown = false, shownSelection = false;
+  static FeederMode shownMode = FeederMode::Menu;
+  const bool refreshScreen = now - lastScreen >= 250 || buttonDown != shownDown ||
+                             wifiSelected != shownSelection ||
+                             mode != shownMode;
+  if (refreshScreen) {
+    lastScreen = now;
+    shownDown = buttonDown;
+    shownSelection = wifiSelected;
+    shownMode = mode;
+  }
+  displayUpdate(mode, wifiSelected, buttonDown, rtcMenuText, refreshScreen);
+  if (now - lastRtcSync >= 6UL * 3600 * 1000 && !feedStatus.busy && !ntpDone) {
     lastRtcSync = now;
-    if (!fs.busy && !ntpDone) clockFromRtc();
+    clockFromRtc();
   }
   delay(5);
 }
