@@ -4,8 +4,10 @@
 
 # Rezukhie's Cat Feeder
 
-**A DIY automatic cat feeder with a 3D-printed auger, a load cell that weighs every meal, jam detection and a phone page.**
+**A DIY automatic cat feeder with a 3D-printed auger, optional weighing, jam detection and a phone dashboard.**
 Built around an ESP32, a NEMA 17 stepper and an A4988 driver. Designed in OpenSCAD, printed by a print service, and assembled with simple tools.
+
+**[Open the live dashboard](https://rezukhie-feeder.rezukhielabs.workers.dev/) · [Explore the modes](#modes-and-dashboard) · [Set up your own feeder](firmware/online/README.md)**
 
 ![ESP32](https://img.shields.io/badge/ESP32-Arduino-00979D?logo=arduino&logoColor=white)
 ![OpenSCAD](https://img.shields.io/badge/CAD-OpenSCAD-F9D72C)
@@ -26,7 +28,7 @@ Built around an ESP32, a NEMA 17 stepper and an A4988 driver. Designed in OpenSC
 - [What it does](#what-it-does)
 - [Gallery](#gallery)
 - [How it works](#how-it-works)
-- [The phone page](#the-phone-page)
+- [Modes and dashboard](#modes-and-dashboard)
 - [Build it](#build-it)
 - [What you need](#what-you-need)
 - [Electronics](#electronics)
@@ -45,12 +47,12 @@ Built around an ESP32, a NEMA 17 stepper and an A4988 driver. Designed in OpenSC
 | | |
 |---|---|
 | **Feeds on a schedule** | Up to 6 meals a day, each with its own time and amount |
-| **Weighs every meal** | A load cell under the bowl stops the auger when the portion has arrived |
+| **Portion control** | Estimates portions by auger turns by default. Enable and calibrate the HX711 load cell for weighed portions. |
 | **Frees jams by itself** | A magnetic angle sensor on the auger notices when it stops turning; the feeder backs off and retries slowly |
 | **Warns you** | Jammed auger, empty tank, bowl lifted off, meal skipped because the bowl was still full |
-| **Tracks eating** | Logs how many grams the cat ate between meals |
-| **Kitten-proof** | Feeding by hand needs a 3-second press; the power switch is a rocker, not a toggle |
-| **Wi-Fi only when you want it** | One press turns Wi-Fi on for 15 minutes; otherwise it is off (cooler, safer) |
+| **Tracks eating** | With the scale enabled, estimates how much food left the bowl between meals. |
+| **Manual feeding** | Select Manual feeding and hold the button for one forward turn. |
+| **Offline and Online** | The ESP32 keeps the schedule locally, even if the network drops. |
 | **Keeps time without internet** | A DS3231 clock with a coin cell; set from the internet or your phone |
 | **Survives power cuts** | Settings and today's total are kept; a meal is never given twice |
 | **Holds about 1.5 litres** | 1 litre tank + a 40 mm extender |
@@ -91,17 +93,37 @@ flowchart LR
   W -- yes --> D[Weigh, log,<br/>learn grams per turn]
 ```
 
-## The phone page
+## Modes and dashboard
 
-Press the feeder's button once and open **http://catfeeder.local** (or the address shown on the screen).
-With no home Wi-Fi in reach, the feeder makes its own hotspot, **CatFeeder**, and the page is at http://192.168.4.1. It needs no internet.
+**[Open Rezukhie’s feeder](https://rezukhie-feeder.rezukhielabs.workers.dev/)** · [Pair a device or deploy your own site](firmware/online/README.md)
 
-| Home | Feeding, and a jam alarm | Settings |
-|---|---|---|
-| <img src="docs/images/web_page.png" width="260" alt="Home"> | <img src="docs/images/web_feeding_alarm.png" width="420" alt="Feeding and alarm"> | <img src="docs/images/web_settings.png" width="260" alt="Settings"> |
+The live dashboard requires a private owner key. The screenshots below use sample data. For an interactive preview, download the repository and open [index.html](firmware/web/index.html) locally.
 
-A drawn cat tells you what's going on: it swishes its tail, bobs its head while food falls, sleeps at night, and looks worried when there's an alarm.
-The page has: feed now, meal times, the bowl's weight, today's total, a diary of meals, scale calibration, an auger test, feeding settings and Wi-Fi.
+<p align="center">
+  <img src="docs/images/Dashboard_home.png" width="23%" alt="Home with kitten, portion and daily total">
+  <img src="docs/images/Dashboard_schedule.png" width="23%" alt="Schedule with six daily meals">
+  <img src="docs/images/Dashboard_history.png" width="23%" alt="History and Clear history button">
+  <img src="docs/images/Dashboard_settings.png" width="23%" alt="Settings with scheduled feeding and power options">
+</p>
+
+### Using the OLED
+
+Tap to open the menu or move the highlight. Hold for one second to select. **Back** returns one level.
+
+| Selection | What happens |
+|---|---|
+| **Offline → Automatic feeding** | First option under Offline. Resumes the saved schedule and returns home. |
+| **Offline → Manual feeding** | Runs the auger forward one turn, then stops. |
+| **Offline → Wi-Fi control** | Shows the CatFeeder hotspot name and password. Connect and open [192.168.4.1](http://192.168.4.1) for setup, calibration and wireless updates. |
+| **Online** | Joins a saved 2.4 GHz router or phone hotspot. A paired feeder can receive remote commands and report its status. |
+
+### What happens if Wi-Fi drops?
+
+The DS3231 keeps local time. Enabled meals continue in either mode with a valid clock. **Settings → Run saved meals** pauses or resumes the schedule. Online tries for 15 seconds, then rests for five minutes by default. Select Online again to retry immediately. Adjust the delay and sleep options under **Settings → Power saving**.
+
+### Firmware 2.5.2
+
+**History → Clear history** asks for confirmation before removing the event log, feeding diary and last completed feed. It preserves the daily total, duplicate-meal protection and saved meals. The button requires the matching ESP32 update. New events appear as they happen.
 
 ## Build it
 
@@ -177,15 +199,11 @@ All sizes and steps: [docs/WOODEN_BASE.md](docs/WOODEN_BASE.md).
 
 [`firmware/cat_feeder_v2`](firmware/cat_feeder_v2) is the feeder program for the ESP32 (Arduino IDE). [`firmware/hardware_test_v2`](firmware/hardware_test_v2) tests every part on its own first.
 
-| Button | Does |
-|---|---|
-| Short press | screen on, Wi-Fi on for 15 minutes, clears an alarm |
-| Hold 3 seconds | feeds one portion (the screen counts 3, 2, 1) |
+Use **ESP32 Dev Module** with **U8g2** for the SH1106 OLED. Install the HX711 library by Bogdan Necula if enabling the scale. For OTA uploads keep the partition scheme already installed on the board.
 
-- **Libraries:** FastAccelStepper, HX711 (bogde), Adafruit SSD1306 + GFX.
-- **No passwords in the code:** your Wi-Fi name and password are typed on the page and stored only inside the feeder.
-- **Updates over Wi-Fi** from the Arduino IDE while Wi-Fi is on.
-- The full guide covers installing, testing, calibration, how every mechanism works, all settings, the web API and troubleshooting: **[firmware/GUIDE.md](firmware/GUIDE.md)**.
+Change the default hotspot password before regular use. Set a separate private OTA password for your own build. Keep Wi-Fi credentials and pairing keys out of Git.
+
+[Installation, calibration and troubleshooting](firmware/GUIDE.md) · [Dashboard and relay setup](firmware/online/README.md)
 
 ## Repository layout
 
@@ -202,6 +220,8 @@ stl/                     print-ready files, already in print orientation
 firmware/
   cat_feeder_v2/         the feeder program
   hardware_test_v2/      test sketch for every part
+  online/                Cloudflare Worker, relay and tests
+  pack-dashboard.mjs     compresses the dashboard for OTA builds
   web/index.html         the phone page's source (opens in demo mode from disk)
   GUIDE.md               the complete firmware guide
 docs/                    PRINTING, ELECTRONICS, WOODEN_BASE, ASSEMBLY, and all pictures

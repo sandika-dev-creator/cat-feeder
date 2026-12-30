@@ -44,11 +44,11 @@ Read it from the top the first time. Each part says *what*, *why* and *how*.
 | Eating tracker | Logs how many grams the cat ate between meals |
 | Daily limit | Scheduled meals and web feeds respect the daily limit. A manual turn is recorded in the estimated total. |
 | Clock without Wi-Fi | DS3231 module with a coin battery (on the I2C wires); set from the internet or your phone |
-| Operating mode | Automatic runs saved meals offline. Wi-Fi controlled keeps the dashboard available and pauses schedules. |
+| Connectivity | Offline keeps the radio off except for direct control. Online joins saved Wi-Fi. Both run enabled meals. |
 | OLED | Tap to open or scroll. Hold for one second to select. |
 | OLED screen | Clock, next meal, bowl, today's total, alarms. Turns off after 60 s (no burn-in) |
 | Survives power cuts | Settings and today's totals live in flash; a meal is never given twice |
-| Updates over Wi-Fi | Arduino IDE "network port" while Wi-Fi is on (OTA) |
+| Updates over Wi-Fi | Arduino IDE network port during direct control only |
 
 ---
 
@@ -127,14 +127,14 @@ Only continue when all 9 tests pass.
 
 1. Open `cat_feeder_v2/cat_feeder_v2.ino`. The other files (`config.h`, `auger.h` and so on) open as tabs: they belong together.
 2. Optionally change in `config.h`: `OTA_PASS` (password for updates over Wi-Fi). **Never** put your home Wi-Fi password in the code: you type it on the web page and it is kept only inside the feeder.
-3. After the kitten and **Meaw**, the saved mode starts. Automatic is the initial default. Review previously enabled meals before upgrading with food in the hopper.
-4. **Tap to open the menu**, tap to highlight Wi-Fi, then hold for a second to open the dashboard.
-   - No home Wi-Fi is saved yet, so it makes its own hotspot **"CatFeeder"**, password **catfeeder123**.
+3. After the kitten and **Meaw**, the saved connectivity mode starts. Version 2.5 defaults to Offline with scheduling enabled on upgrade. Review saved meals with the hopper empty.
+4. Tap to open the menu. Hold **Offline**, then highlight **Wi-Fi control** and hold for one second.
+   - Join **CatFeeder** using the password displayed on the OLED. The default is `catfeeder123` until you save a custom direct password.
    - Connect your phone to it and open **http://192.168.4.1**.
-   - In Automatic, Wi-Fi stays off at boot. If the clock is unset, open Wi-Fi to sync it.
-   - The page tries the phone time once if the clock is unset. You can also use **Settings → Clock → Set clock from phone**. A success message means the DS3231 was read back.
-5. On the page, **Settings > Wi-Fi**: type your home Wi-Fi name and password, and a new hotspot password. Save.
-   - Next time, selecting Wi-Fi connects to your saved network. The OLED shows the IP address, and **http://catfeeder.local** also works on most phones and PCs.
+   - Select Online to use saved Wi-Fi. If the clock is unset, open the direct page to sync it.
+   - Opening the local dashboard syncs the phone time even with a valid clock. Online requests internet time on network join and remote dashboard connection. A stopped RTC or an offset of at least 5 minutes triggers a persistent battery reminder on the OLED and dashboard. Dismiss it on the dashboard after checking the clock.
+5. In Settings, open Wi-Fi and save your phone hotspot or router SSID and password. Use 2.4 GHz.
+   - Saving closes setup. Enable your phone hotspot and select Online. See [online access](online/README.md) for remote pairing.
 6. **Meals:** set the times and grams, then save.
 
 ---
@@ -171,13 +171,15 @@ After fitting the load cell, set LOAD_CELL_CONNECTED to 1 in config.h, install H
 | Action | What happens |
 |---|---|
 | Tap on the home screen | Open the menu. It closes after 30 seconds of inactivity. |
-| Tap in the menu | Move between Automatic, Manual and Wi-Fi. |
-| Hold Automatic | Save Automatic, close Wi-Fi and return home. |
+| Tap in the menu | Cycle through Offline, Online and Back. Hold Back to return home. |
+| Hold Offline | Switch off station Wi-Fi and highlight Automatic feeding first, followed by Manual feeding, Wi-Fi control and Back. Back returns to the main menu. |
+| Hold Online | Join saved Wi-Fi or retry immediately. |
+| Hold Automatic feeding | Resume saved meals and return home. Opening Offline alone preserves a deliberate schedule pause. |
 | Hold Manual | Run one forward turn, then return home without changing the saved mode. |
-| Hold Wi-Fi | Open the dashboard without changing the saved mode. |
+| Hold Wi-Fi control | Open the direct hotspot. Tap to wake a dark display, then tap to close the hotspot. |
 
 
-On the dashboard, choose **Automatic** to save and activate schedules. Choose **Wi-Fi controlled** to pause them and keep Wi-Fi on across restarts. Saving meals or portions does not switch modes. Both modes support Give food. The dashboard is for local access only. Anyone on that network can control the feeder, so use a trusted network and change the default hotspot and OTA passwords.
+In Settings, Run saved meals controls the schedule in both modes. Direct access requires the hotspot password. Remote access requires an owner key.
 
 Manual stops early if the AS5600 detects a jam. A manual turn is counted in the day’s estimated total.
 
@@ -185,9 +187,9 @@ Manual stops early if the AS5600 detects a jam. A manual turn is counted in the 
 
 ![Approximate Meaw startup screen](../docs/images/Meaw.png)
 
-- **Menu:** Automatic, Manual, Wi-Fi. The scheduler keeps checking meals while this menu is open.
+- **Menu:** Offline, Online and Back. Scheduled feeding continues during navigation.
 - **Manual:** current turn, completed turn, or a fault.
-- **Automatic:** clock, next meal, Wi-Fi address, feeding or alarm status.
+- **Home:** time, next meal or paused status, mode and click instruction.
 
 ### Alarms
 | Alarm | Meaning | What to do |
@@ -295,13 +297,10 @@ every 6 hours -> read the DS3231 again (the ESP32's own clock drifts a little)
 ```
 
 ### 8.9 Wi-Fi life cycle
-`OFF -> (select Wi-Fi) -> CONNECTING -> home Wi-Fi OK  (or after 20 s -> own HOTSPOT) -> (5 min without use) -> OFF`
 
-Dashboard requests reset the 5-minute timer in Automatic. Close the dashboard when finished. A device connected to the hotspot alone does not keep it awake. Scheduled feeding continues after the radio turns off.
+Online tries for 15 seconds, then powers down the radio for 5 minutes before retrying. Without a saved SSID it stays off. In Settings > Power saving, adjust the retry delay (1–60 minutes), direct hotspot inactivity limit (1–30 minutes, default 5), idle light sleep and connected modem sleep. Visible dashboard polls count as activity. Idle light sleep requires a dark home screen, radio off, no pending network work, alarm or motor activity. The button or timer wakes it within 500 ms (80 ms with the scale enabled).
 
-For wireless updates, select Wi-Fi while idle and connect the laptop to the same network. In Arduino IDE choose Tools > Port > catfeeder (network port), click Upload and enter OTA_PASS from config.h. Use an OTA-capable partition scheme. After reboot the saved mode resumes.
-
----
+For Arduino OTA, open direct control and join CatFeeder. Under Tools > Port choose the catfeeder network port. If OTA_PASS is still the factory placeholder, use the direct password. Keep an OTA-capable partition scheme. Test before closing the enclosure.
 
 ## 9. All settings
 
@@ -317,10 +316,10 @@ For wireless updates, select Wi-Fi while idle and connect the laptop to the same
 | Step back | 0.25 turn | after each forward turn |
 | Use the scale | on | off = feed by turns only |
 | Screen off after | 60 s | |
-| Home Wi-Fi name, password, hotspot password | empty, empty, catfeeder123 | |
+| Home Wi-Fi name, password, hotspot password | empty, empty, temporary OLED key | |
 
 ### In the code (`config.h`, needs a new upload)
-Pins, microstepping (4), `DIR_FORWARD_HIGH`, stall limit 40°, 3 release tries, click timing, 5 min Wi-Fi time, time zone, `OTA_PASS`.
+Pins, microstepping (4), `DIR_FORWARD_HIGH`, stall limit 40°, 3 release tries, click timing, time zone, `OTA_PASS`.
 
 ---
 
@@ -330,6 +329,7 @@ The web page uses these; any app can too. Base address: `http://catfeeder.local`
 | Method, path | Parameters | Does |
 |---|---|---|
 | GET `/api/status` | | everything: time, bowl, today, next meal, alarm, settings, meals (JSON) |
+| POST `/api/history/clear` | confirm=1 | Clear the diary, last result and log while idle. Daily totals and schedules remain. |
 | GET `/api/log` | | last 24 events, newest first |
 | POST `/api/feed` | `g` (optional) | feed now |
 | POST `/api/stop` | | stop the motor at once |
@@ -340,7 +340,8 @@ The web page uses these; any app can too. Base address: `http://catfeeder.local`
 | POST `/api/jog` | `d=f` or `d=b` | one test turn |
 | POST `/api/clear` | | clear the alarm |
 | POST `/api/time` | `epoch` (seconds since 1970, UTC) | set the clock |
-| POST /api/mode | mode=auto or mode=wifi | Save operating mode while idle |
+| POST /api/mode | schedule=1 or schedule=0 | Enable or pause meals |
+| POST /api/power | light, modem, retry, hotspot | Save sleep switches and timeout minutes |
 | POST `/api/wifi` | `ssid, pass, ap` | save Wi-Fi details and reconnect |
 | POST `/api/wifioff` | | Wi-Fi off |
 
@@ -365,7 +366,7 @@ Parameters are sent as a normal form (`application/x-www-form-urlencoded`). Exam
 | "Tank empty?" with a full tank | kibble bridging over the auger inlet | tap the tank; raise "step back" to 0.35 |
 | Clock wrong after a power cut | DS3231 coin cell flat | new CR2032, then set the time (Wi-Fi) |
 | catfeeder.local doesn't open | phone without mDNS (some Android) | use the IP from the OLED |
-| Can't find the hotspot | the feeder found your Wi-Fi | it's on your Wi-Fi: see the OLED for the IP |
+| Can't find CatFeeder | Direct mode is closed | Open Offline > Wi-Fi control on the OLED |
 
 **Reading the log:** the Serial Monitor (115200) shows every event, every STALL with the motor and auger angles, and the learned sensor direction. The web page shows the last 24 events.
 
@@ -384,7 +385,7 @@ Parameters are sent as a normal form (`application/x-www-form-urlencoded`). Exam
 | `feeder.h` | `feedTask`, `doFeed()`, release, alarms, log, schedule | loop, net, display |
 | `display.h` | OLED screens | loop |
 | `net.h` | Wi-Fi state machine, web API, OTA, NTP | loop |
-| `web_page.h` | the HTML page (one string) | net |
+| `web_page.h` | gzip dashboard generated by running node pack-dashboard.mjs from firmware | net |
 | `cat_feeder_v2.ino` | `setup()`, `loop()`, the button | all |
 
 All `.h` files are included **once**, by the `.ino`, in the order shown there. They contain code (not only declarations). Keep it that way, or split them into `.h` + `.cpp` properly.
@@ -420,4 +421,4 @@ All `.h` files are included **once**, by the `.ino`, in the order shown there. T
 - One scale reading per pulse is taken while the bowl may still be moving a little. Food still falling covers this.
 - The release routine cannot fix a jam caused by a big foreign object: that is what the alarm is for.
 - A meal missed during a power cut is not made up (on purpose, see 8.7).
-- No user login on the web page: it is only reachable while Wi-Fi is on, on your own network or the password-protected hotspot.
+- Only trusted users should join CatFeeder. The local page has no per-user login. Keep the owner key private.
