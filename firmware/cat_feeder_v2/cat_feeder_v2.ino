@@ -1,5 +1,5 @@
 // Cat feeder v2 for the ESP32, A4988, AS5600, DS3231 and SH1106 OLED.
-// Tap to move, hold for one second to select.
+// Tap to move, hold for half a second to select.
 #include "config.h"
 #include "settings.h"
 #include "auger.h"

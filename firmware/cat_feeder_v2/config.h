@@ -49,7 +49,7 @@
 
 // ---------- buttons, screen, Wi-Fi ----------
 #define BUTTON_DEBOUNCE_MS    20
-#define BUTTON_HOLD_MS       1000
+#define BUTTON_HOLD_MS        500
 #define STA_TIMEOUT_MS     15000UL   // maximum duration of one connection attempt
 #define AP_NAME   "CatFeeder"        // the feeder's own hotspot (opened from the OLED)
 #define HOSTNAME  "catfeeder"        // http://catfeeder.local on your Wi-Fi

@@ -58,18 +58,57 @@ void kittenSplash(bool blink) {
     for (int dx : {-2,2}) oled.drawVLine(x+dx,41,4);
     oled.setDrawColor(1);
     x = 64 + side*38;
-    oled.drawHLine(x-3,12,7); oled.drawVLine(x,9,7);
+    if (blink) {
+      oled.drawDisc(x-2,10,2); oled.drawDisc(x+2,10,2);
+      oled.drawTriangle(x-4,11,x+4,11,x,16);
+    } else {
+      oled.drawHLine(x-3,12,7); oled.drawVLine(x,9,7);
+    }
     oled.drawPixel(x+side*6,17);
   }
   oled.setFont(u8g2_font_ncenB10_tr);
   oled.drawStr((128-oled.getStrWidth("Meaw"))/2, 60, "Meaw");
   for (int x : {30,98}) {
+    if (blink) x += x < 64 ? -3 : 3;
     oled.drawFilledEllipse(x,57,4,3);
     oled.drawDisc(x-5,53,1); oled.drawDisc(x+5,53,1);
     oled.drawDisc(x-2,50,1); oled.drawDisc(x+2,50,1);
   }
   oled.sendBuffer();
   i2cUnlock();
+}
+
+// Use the existing screen refresh. No extra I2C transfers or animation delays.
+void tinyKitten(uint32_t frame) {
+  // Keep the whole cat in the top right, clear of time and meal text.
+  oled.drawTriangle(98,7,98,1,104,5);
+  oled.drawTriangle(112,7,112,1,106,5);
+  oled.drawFilledEllipse(105,9,7,5);
+  oled.drawRBox(109,8,11,7,3);
+  const int tip = 4 + abs(int(frame % 8) - 4);
+  oled.drawLine(118,12,123,10);
+  oled.drawLine(123,10,124,tip);
+  oled.drawDisc(124,tip,1);
+  oled.setDrawColor(0);
+  for (int x : {102,108}) {
+    if (frame % 17 == 0) oled.drawHLine(x-1,9,3);
+    else oled.drawVLine(x,8,2);
+  }
+  oled.drawPixel(105,11);
+  oled.setDrawColor(1);
+}
+
+void feedingBowl(uint32_t frame, bool done) {
+  oled.drawRBox(92,19,32,4,2);
+  oled.drawTriangle(94,22,122,22,99,29);
+  oled.drawTriangle(99,29,122,22,117,29);
+  if (done) {
+    oled.drawDisc(105,7,3); oled.drawDisc(111,7,3);
+    oled.drawTriangle(102,8,114,8,108,15);
+  } else {
+    for (int i=0; i<3; ++i)
+      oled.drawDisc(100+8*i,3+3*((frame+2*i)%6),1);
+  }
 }
 
 void displayUpdate(FeederMode mode, uint8_t selection, bool buttonDown, bool refresh) {
@@ -88,6 +127,7 @@ void displayUpdate(FeederMode mode, uint8_t selection, bool buttonDown, bool ref
   if (!screenOn) return;
 
   if (refresh) {
+    const uint32_t frame = millis()/250;
     nextRow = 0;
     oled.clearBuffer();
     oled.setFont(u8g2_font_6x12_tr);
@@ -117,12 +157,15 @@ void displayUpdate(FeederMode mode, uint8_t selection, bool buttonDown, bool ref
         oled.drawStr(6,10+i*pitch,submenu ? actions[i] : menu[i]);
         oled.setDrawColor(1);
       }
-      oled.drawStr(0,60,!storageReady ? "Storage error" : motorOccupied() ? "Motor busy" : buttonDown ? "Hold 1s to select" : "Tap: move  Hold: OK");
+      oled.drawStr(0,60,!storageReady ? "Storage error" : motorOccupied() ? "Motor busy" : buttonDown ? "Hold 0.5s to select" : "Tap: move  Hold: OK");
     } else if (mode == FeederMode::Manual) {
       oled.setFont(u8g2_font_ncenB10_tr);
       oled.drawStr(0, 20, "Manual");
       oled.setFont(u8g2_font_6x12_tr);
-      switch (manualStatus.load()) {
+      const auto status = manualStatus.load();
+      if (status == ManualStatus::Running || status == ManualStatus::Complete)
+        feedingBowl(frame, status == ManualStatus::Complete);
+      switch (status) {
         case ManualStatus::Running:     oled.drawStr(0, 41, "Forward: one turn"); break;
         case ManualStatus::Complete:    oled.drawStr(0, 41, "Done. Auger stopped."); break;
         case ManualStatus::Jammed:      oled.drawStr(0, 41, "Jam. Auger stopped."); break;
@@ -131,6 +174,7 @@ void displayUpdate(FeederMode mode, uint8_t selection, bool buttonDown, bool ref
     } else if (feedStatus.busy) {
       oled.setFont(u8g2_font_ncenB10_tr);
       oled.drawStr(0, 19, "Feeding");
+      feedingBowl(frame, false);
       oled.setFont(u8g2_font_6x12_tr);
       char line[24];
       snprintf(line, sizeof(line), "%.0f / %.0f g", (float)feedStatus.deliveredG, (float)feedStatus.targetG);
@@ -141,6 +185,7 @@ void displayUpdate(FeederMode mode, uint8_t selection, bool buttonDown, bool ref
       oled.drawStr(0, 13, timeText(OLED_TIME_FORMAT).c_str());
       oled.setFont(u8g2_font_6x12_tr);
 
+      tinyKitten(frame);
       int minutes;
       const int meal = nextMeal(minutes);
       char line[24];
