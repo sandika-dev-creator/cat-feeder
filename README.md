@@ -97,18 +97,23 @@ flowchart LR
 
 **[Open Rezukhie’s feeder](https://rezukhie-feeder.rezukhielabs.workers.dev/)** · [Pair a device or deploy your own site](firmware/online/README.md)
 
-The live dashboard requires a private owner key. The screenshots below use sample data. For an interactive preview, download the repository and open [index.html](firmware/web/index.html) locally.
+The ESP32 runs the meal schedule. The website lets you check the bowl, adjust portions and review meals from your phone. The hosted dashboard requires a password. [See the sign-in screen](docs/images/Dashboard_login.png) or open [the demo](firmware/web/index.html) from a downloaded copy of this repository.
 
-<p align="center">
-  <img src="docs/images/Dashboard_home.png" width="23%" alt="Home with kitten, portion and daily total">
-  <img src="docs/images/Dashboard_schedule.png" width="23%" alt="Schedule with six daily meals">
-  <img src="docs/images/Dashboard_history.png" width="23%" alt="History and Clear history button">
-  <img src="docs/images/Dashboard_settings.png" width="23%" alt="Settings with scheduled feeding and power options">
-</p>
+### Dashboard preview
+
+These screenshots use sample data. Select an image to enlarge it.
+
+| Home | Schedule |
+|:---:|:---:|
+| [<img src="docs/images/Dashboard_home.png" width="275" alt="Home showing the next meal and daily total">](docs/images/Dashboard_home.png) | [<img src="docs/images/Dashboard_schedule.png" width="275" alt="Six daily meal slots">](docs/images/Dashboard_schedule.png) |
+| Check the next meal or give a portion. | Set times, portions and enabled meals. |
+| **History** | **Settings** |
+| [<img src="docs/images/Dashboard_history.png" width="275" alt="Feeding diary with Clear history">](docs/images/Dashboard_history.png) | [<img src="docs/images/Dashboard_settings.png" width="275" alt="Schedule and power controls">](docs/images/Dashboard_settings.png) |
+| Review events and clear the diary. | Use the bottom tab for feeding and power options. |
 
 ### Using the OLED
 
-Tap to open the menu or move the highlight. Hold for one second to select. **Back** returns one level.
+Tap to open the menu or move the highlight. Hold for half a second to select. **Back** returns one level. The home screen kitten blinks and moves its tail. Falling kibble marks an active feed, and a heart marks a completed manual turn.
 
 | Selection | What happens |
 |---|---|
@@ -121,7 +126,7 @@ Tap to open the menu or move the highlight. Hold for one second to select. **Bac
 
 The DS3231 keeps local time. Enabled meals continue in either mode with a valid clock. **Settings → Run saved meals** pauses or resumes the schedule. Online tries for 15 seconds, then rests for five minutes by default. Select Online again to retry immediately. Adjust the delay and sleep options under **Settings → Power saving**.
 
-### Firmware 2.5.2
+### Feeding history
 
 **History → Clear history** asks for confirmation before removing the event log, feeding diary and last completed feed. It preserves the daily total, duplicate-meal protection and saved meals. The button requires the matching ESP32 update. New events appear as they happen.
 

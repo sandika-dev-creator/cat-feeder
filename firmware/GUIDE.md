@@ -45,7 +45,7 @@ Read it from the top the first time. Each part says *what*, *why* and *how*.
 | Daily limit | Scheduled meals and web feeds respect the daily limit. A manual turn is recorded in the estimated total. |
 | Clock without Wi-Fi | DS3231 module with a coin battery (on the I2C wires); set from the internet or your phone |
 | Connectivity | Offline keeps the radio off except for direct control. Online joins saved Wi-Fi. Both run enabled meals. |
-| OLED | Tap to open or scroll. Hold for one second to select. |
+| OLED | Tap to open or scroll. Hold for half a second to select. |
 | OLED screen | Clock, next meal, bowl, today's total, alarms. Turns off after 60 s (no burn-in) |
 | Survives power cuts | Settings and today's totals live in flash; a meal is never given twice |
 | Updates over Wi-Fi | Arduino IDE network port during direct control only |
@@ -128,7 +128,7 @@ Only continue when all 9 tests pass.
 1. Open `cat_feeder_v2/cat_feeder_v2.ino`. The other files (`config.h`, `auger.h` and so on) open as tabs: they belong together.
 2. Optionally change in `config.h`: `OTA_PASS` (password for updates over Wi-Fi). **Never** put your home Wi-Fi password in the code: you type it on the web page and it is kept only inside the feeder.
 3. After the kitten and **Meaw**, the saved connectivity mode starts. Version 2.5 defaults to Offline with scheduling enabled on upgrade. Review saved meals with the hopper empty.
-4. Tap to open the menu. Hold **Offline**, then highlight **Wi-Fi control** and hold for one second.
+4. Tap to open the menu. Hold **Offline**, then highlight **Wi-Fi control** and hold for half a second.
    - Join **CatFeeder** using the password displayed on the OLED. The default is `catfeeder123` until you save a custom direct password.
    - Connect your phone to it and open **http://192.168.4.1**.
    - Select Online to use saved Wi-Fi. If the clock is unset, open the direct page to sync it.
@@ -179,7 +179,7 @@ After fitting the load cell, set LOAD_CELL_CONNECTED to 1 in config.h, install H
 | Hold Wi-Fi control | Open the direct hotspot. Tap to wake a dark display, then tap to close the hotspot. |
 
 
-In Settings, Run saved meals controls the schedule in both modes. Direct access requires the hotspot password. Remote access requires an owner key.
+In Settings, Run saved meals controls the schedule in both modes. Direct access requires the hotspot password. Remote access uses a password. Keep the owner key for first setup and password recovery. See [online access](online/README.md).
 
 Manual stops early if the AS5600 detects a jam. A manual turn is counted in the day’s estimated total.
 

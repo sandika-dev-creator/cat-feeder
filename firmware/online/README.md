@@ -1,11 +1,28 @@
 # Rezukhie's feeder | Online access
 
-The same dashboard runs directly from the ESP32 or on a Cloudflare Workers Free site. One Worker and one in-memory Durable Object relay live requests. Cloudflare requires a hosting account and a SQLite-backed class on Free. No database queries, accounts for visitors, or stored meals on the server. Secrets are stored as Worker secrets. The ESP32 keeps the meal plan, history and passwords. Commands travel through the hosting provider, which must be trusted.
+[Open the hosted dashboard](https://rezukhie-feeder.rezukhielabs.workers.dev/) · [Return to the project](../../README.md)
+
+## Signing in
+
+<img src="../../docs/images/Dashboard_login.png" width="300" alt="Password sign-in and recovery controls">
+
+| When | What to do |
+|---|---|
+| First visit | Enter the original **OWNER_KEY** once and choose a unique password. |
+| Returning | Open the site in the same browser. Sign in with your password if prompted. |
+| Shared device | Choose **Settings → Log out** before leaving. |
+| Forgotten password | Select **Forgot password?** and use the original owner key. Resetting signs out every device. |
+
+The browser receives a secure, HTTP-only cookie. It renews during use and expires after roughly a year of inactivity. Clearing browser data also removes it. The service keeps up to 16 active sessions and allows five failed login attempts per minute.
+
+## How the connection works
+
+The ESP32 keeps the schedule, feeding history and network settings. A Cloudflare Worker forwards live requests through a Durable Object. A separate Durable Object stores the password verifier, salt, failed attempt times and session digests. Keep both keys outside the repository.
 
 ## Direct setup
 
 1. Upload the complete cat_feeder_v2 sketch after verifying the build. Keep USB accessible. Use an OTA-capable partition with enough room for the HTTPS build.
-2. Tap to open the menu, hold Offline, tap twice to highlight Wi-Fi control, then hold one second.
+2. Tap to open the menu, hold Offline, tap twice to highlight Wi-Fi control, then hold half a second.
 3. Join CatFeeder using the password shown on the OLED, including any custom hotspot password. Open http://192.168.4.1 and choose Settings. Keep other devices off this private network. Use direct access for OTA, motor tests, calibration, clock setting and pairing.
 4. If you want online access, pair as described below before saving network credentials. Under Wi-Fi, save the phone's 2.4 GHz hotspot name and password. The setup hotspot closes. Switch your phone hotspot back on. A tablet or laptop is useful if the phone disables its own hotspot while joining CatFeeder.
 5. Select Online to join saved Wi-Fi. After a failed 15-second attempt the radio rests for five minutes by default. Select Online again to retry immediately. Both modes run enabled meals with a valid clock.
@@ -27,7 +44,23 @@ Paste each at its matching secret prompt. Never put them into Git, HTML, chat or
     npx wrangler@4 secret put DEVICE_KEY
     npx wrangler@4 secret put OWNER_KEY
 
-In the direct dashboard open Settings > Online access. Enter the workers.dev URL and DEVICE_KEY and press Pair. Then save the hotspot under Wi-Fi or tap the feeder button to exit setup. Open the published HTTPS URL in your phone browser and enter OWNER_KEY. It stays in session storage until you forget it or close the tab. Rotate compromised keys using the same secret commands. Pair again if the device key changes.
+## Pairing
+
+1. Connect to **CatFeeder** and open [the local dashboard](http://192.168.4.1).
+2. In **Settings → Online access**, enter your Worker hostname and **DEVICE_KEY**. Select **Pair**.
+3. Save the router or hotspot credentials under **Wi-Fi** and select **Online** on the OLED.
+4. Open your HTTPS site and follow the sign-in steps above.
+
+Rotating DEVICE_KEY requires pairing again. Rotating OWNER_KEY invalidates the login record and requires a new password.
+
+## Updating an existing deployment
+
+Run these commands from this folder after signing in to the correct Cloudflare account. Keep the current keys.
+
+    node test.mjs
+    npx wrangler@4 deploy --keep-vars
+
+Changes confined to the hosted login need no firmware upload. After editing the shared dashboard, run `node pack-dashboard.mjs` from the firmware folder before compiling the ESP32 sketch.
 
 ## Verification
 
