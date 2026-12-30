@@ -11,3 +11,11 @@ Thumbs.db
 .wrangler/
 .dev.vars*
 .env*
+
+# Local encrypted feeder backups
+Private-Feeder-Keys/
+*.keys.dpapi
+
+# Machine-specific Windows launchers
+/firmware/Upload-Feeder.cmd
+/firmware/online/Update-Login.cmd
