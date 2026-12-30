@@ -45,7 +45,7 @@ input:focus{outline:none;border-color:var(--ink)}
 details{border:2px solid var(--ink);border-radius:14px;padding:10px 12px;margin:10px 0;background:#fff}
 details summary{font-weight:700;cursor:pointer}
 details .grid{display:grid;grid-template-columns:1fr 110px;gap:8px 10px;align-items:center;margin-top:10px;font-size:15px}
-.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%) translateY(120px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;transition:.3s;max-width:90%}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%) translateY(300px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;transition:.3s;max-width:90%}
 .toast.show{transform:translateX(-50%) translateY(0)}
 .bar{height:14px;border:2px solid var(--ink);border-radius:8px;overflow:hidden;background:#fff;margin-top:8px}
 .bar i{display:block;height:100%;width:0;background:var(--butter2);transition:width .4s}
@@ -75,15 +75,45 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
 .feeding .kib{display:block}
 @keyframes fall{80%{opacity:1}to{transform:translateY(125px) rotate(200deg);opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+[hidden]{display:none!important}
+main{padding-bottom:108px}
+header{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header h1{font-size:clamp(21px,6vw,28px)}
+#connection{font-size:12px;display:inline-flex;align-items:center;gap:6px;margin-top:6px;color:var(--soft)}
+#connection:before{content:"";display:block;border-radius:50%;width:8px;height:8px;background:#cd7549}
+#connection.online:before{background:#43805a}
+#gear{font-size:24px;line-height:1;padding:10px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;bottom:12px;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(94%,492px);background:#fff;border:2px solid var(--ink);border-radius:20px;padding:5px;box-shadow:0 4px 0 var(--ink);z-index:4}
+nav a{text-decoration:none;text-align:center;font-size:13px;font-weight:bold;padding:13px 0;border-radius:13px;color:var(--ink)}
+nav a.current{background:var(--butter2)}
+.toast{z-index:9;bottom:98px}
+section>h2{margin:22px 0 10px;font-size:24px}
+#history .log{max-height:none}
+#history .log div{padding:13px 0}
+#access input{margin:10px 0}
+#policy{font-weight:600}
+#scheduleNote{margin:10px 0}
+.grid{grid-template-columns:minmax(0,1fr) minmax(92px,1fr)}
+@media(max-width:400px){.bubble{left:39%;right:5%;min-width:0;font-size:13px}.row{flex-wrap:wrap}.card{padding:12px}nav a{font-size:12px}}
 </style>
 </head>
 <body>
 <main>
-  <div class="row" style="align-items:flex-end">
-    <div><h1>Rezukhie's feeder</h1><div class="sub" id="date">&nbsp;</div></div>
-    <div class="big" id="clock">--:--</div>
-  </div>
-
+<header><div><h1>Rezukhie's feeder</h1><span id="connection" role="status">Connecting</span></div>
+<button id="gear" aria-label="Settings" onclick="location.hash='settings'">&#9881;</button></header>
+<div id="access" class="card" hidden>
+  <h2>Connect to your feeder</h2><label for="ownerKey">Private owner key</label>
+  <input type="password" id="ownerKey" autocomplete="off" placeholder="Paste your key">
+  <button onclick="unlock()">Connect</button>
+</div>
+<nav aria-label="Pages"><a href="#home">Home</a><a href="#schedule">Schedule</a><a href="#history">History</a><a href="#settings">Settings</a></nav>
+<div id="rtcError" class="card" role="alert" hidden>Clock update failed. Check the DS3231 wiring and retry.</div>
+<div id="rtcWarning" class="card" role="alert" hidden>
+  <h2>Check the clock battery</h2>
+  <p>The clock stopped or differed by at least 5 minutes. Check the time source. If the clock loses time after power cuts, replace the backup battery.</p>
+  <button onclick="post('/api/clockcheck','ack=1')">Dismiss reminder</button>
+</div>
+<section id="home">
   <!-- the cat and what she says -->
   <div class="hero card" id="hero" style="padding-bottom:0;margin-top:14px">
     <span class="kib" style="right:62px;animation-delay:0s"></span>
@@ -144,16 +174,9 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
     <div class="sub" style="margin-top:8px" id="next">&nbsp;</div>
   </div>
 
-  <div class="card">
-    <h2>Default operating mode</h2>
-    <div id="policy"></div>
-    <p class="sub" id="policyHelp"></p>
-    <div class="row">
-      <button id="autoBtn" onclick="changeMode('auto')">Automatic</button>
-      <button id="wifiBtn" onclick="changeMode('wifi')">Wi-Fi controlled</button>
-    </div>
-    <p class="sub" id="lastSuccess"></p>
-  </div>
+</section>
+<section id="schedule" hidden>
+  <h2>Schedule</h2><div id="scheduleNote" class="sub"></div>
   <!-- meals -->
   <div class="card">
     <h2>Meal times</h2>
@@ -161,22 +184,43 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
     <div class="row" style="margin-top:10px"><span class="sub">Grams per meal on the right</span><button onclick="saveMeals()">Save meals</button></div>
   </div>
 
-  <!-- diary -->
+</section>
+<section id="history" hidden><h2>History</h2>
   <div class="card">
-    <h2>Diary</h2>
+    <div class="row"><h2>Feeding diary</h2><button class="small" id="clearHistory" disabled onclick="clearDiary()">Clear history</button></div>
+    <p class="sub" hidden id="historyUpgrade">Update the feeder to v2.5.2 to clear history.</p>
     <div class="log" id="log"><div class="muted">Nothing yet.</div></div>
   </div>
 
-  <!-- settings -->
+</section>
+<section id="settings" hidden><h2>Settings</h2>
+  <div class="card">
+    <h2>Scheduled feeding</h2>
+    <div id="policy"></div>
+    <p class="sub" id="policyHelp"></p>
+    <label class="row">Run saved meals<input type="checkbox" class="sw" id="scheduleEnabled" onchange="changeSchedule(this)"></label>
+    <p class="sub" id="lastSuccess"></p>
+  </div>
+
   <details>
-    <summary>Scale</summary>
+    <summary>Power saving</summary>
+    <p class="sub">When the screen and radio are off, the idle feeder wakes for the button and regular meal checks. Set screen timeout in Feeding settings.</p>
+    <label class="row">Idle light sleep<input type="checkbox" class="sw" id="p_light"></label>
+    <label class="row">Wi-Fi modem sleep<input type="checkbox" class="sw" id="p_modem"></label>
+    <p class="sub">Online tries your network for 15 seconds, then switches the radio off between attempts. Offline skips searches.</p>
+    <label class="row">Retry delay (min)<input style="width:80px" type="number" min="1" max="60" id="p_retry"></label>
+    <label class="row">Hotspot idle limit (min)<input style="width:80px" type="number" min="1" max="30" id="p_hotspot"></label>
+    <button onclick="savePower()">Save power settings</button>
+  </details>
+  <details class="local">
+    <summary>Weight calibration</summary>
     <p class="sub">1. Empty bowl on the plate, press <b>Set to 0</b>. 2. Put a known weight in the bowl, type it, press <b>Calibrate</b>.</p>
     <div class="row"><button onclick="post('/api/tare')">Set to 0</button>
       <div class="stepper" style="gap:8px"><input id="calw" type="number" value="100" style="width:80px"><span class="sub" style="min-width:0;font:inherit">g</span>
       <button onclick="post('/api/scalecal','w='+val('calw'))">Calibrate</button></div></div>
   </details>
-  <details>
-    <summary>Auger test</summary>
+  <details class="local">
+    <summary>Motor and auger test</summary>
     <p class="sub">One slow turn. Use it after cleaning, or to check a jam is gone.</p>
     <div class="row"><button onclick="post('/api/jog','d=f')">1 turn forward</button><button onclick="post('/api/jog','d=b')">1 turn back</button></div>
     <p class="sub" id="sensorTxt"></p>
@@ -197,20 +241,32 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
   </details>
   <details>
     <summary>Clock</summary>
-    <div class="row"><button onclick="syncPhoneTime()">Set clock from phone</button></div>
+    <p><span id="date"></span> &middot; <b id="clock"></b></p>
+    <div class="row local"><button onclick="syncPhoneTime()">Set clock from phone</button></div>
   </details>
-  <details>
+  <details class="local">
     <summary>Wi-Fi</summary>
     <div class="grid">
-      <label for="w_ssid">Home Wi-Fi name</label><input id="w_ssid">
-      <label for="w_pass">Home Wi-Fi password</label><input id="w_pass" type="password">
-      <label for="w_ap">Feeder hotspot password (8+)</label><input id="w_ap" type="password" placeholder="unchanged">
+      <label for="w_ssid">Hotspot or router SSID</label><input id="w_ssid" maxlength="32">
+      <label for="w_pass">Network password</label><input id="w_pass" type="password" maxlength="63">
+      <label for="w_ap">Direct setup password (8+)</label><input id="w_ap" type="password" placeholder="unchanged">
     </div>
-    <div class="row" style="margin-top:10px"><button id="offBtn" onclick="post('/api/wifioff')">Wi-Fi off now</button><button onclick="saveWifi()">Save</button></div>
-    <p class="sub">In Automatic, Wi-Fi turns off five minutes after the last dashboard request. Close this page to start the timeout. Select Wi-Fi on the feeder to bring it back.</p>
+    <div class="row" style="margin-top:10px"><button id="offBtn" onclick="post('/api/wifioff')">Exit setup</button><button onclick="saveWifi()">Save</button></div>
+    <p class="sub">Saving closes this hotspot. Select Online on the feeder to join your saved 2.4 GHz network. A blank password keeps the previous one for the same SSID.</p>
   </details>
 
-  <footer id="foot">&nbsp;</footer>
+  <details class="local">
+    <summary>Online access</summary>
+    <p class="sub">Use the Worker address and device key. Keep your owner key on your phone.</p>
+    <label for="host">Worker address</label><input id="host" placeholder="name.subdomain.workers.dev">
+    <label for="deviceKey">Device key</label><input id="deviceKey" type="password" autocomplete="off">
+    <div class="row" style="margin-top:12px"><button onclick="pair(false)">Pair</button><button onclick="pair(true)">Remove</button></div>
+    <p class="sub" id="pairState"></p>
+  </details>
+  <details><summary>System information</summary><footer id="foot"></footer>
+    <button class="remote" onclick="lock()">Forget owner key</button>
+  </details>
+</section>
 </main>
 <div class="toast" id="toast"></div>
 
@@ -220,21 +276,73 @@ let S=null,grams=20,demo=location.protocol==="file:",timeSent=false,mealsDrawn=f
 const HELP={"Auger jammed":"The auger is stuck. Unplug, free it by hand, then press OK.",
             "Tank empty?":"No food came out. Fill the tank.","Angle sensor/magnet":"Check the magnet on the auger."};
 
+const online=location.protocol==='https:';
+let key=online?sessionStorage.getItem('feederOwner')||'':'', loading=false, sending=false, linked=false;
+document.querySelectorAll(online?'.local':'.remote').forEach(e=>e.hidden=true);
+function navigate(){
+  const tab=['home','schedule','history','settings'].includes(location.hash.slice(1))?location.hash.slice(1):'home';
+  $('access').hidden=!online||!!key;
+  document.querySelectorAll('main section').forEach(e=>e.hidden=e.id!==tab||(online&&!key));
+  document.querySelectorAll('nav a').forEach(e=>e.classList.toggle('current',e.hash==='#'+tab));
+  window.scrollTo(0,0);
+}
+function unlock(){
+  key=$('ownerKey').value.trim();$('ownerKey').value='';
+  if(!/^[a-f0-9]{64}$/.test(key)){key='';return toast('Check the owner key')}
+  sessionStorage.setItem('feederOwner',key); navigate();load()
+}
+function lock(){key='';sessionStorage.removeItem('feederOwner');linked=false;navigate();connection(false)}
+async function pair(clear){
+  if(clear&&!confirm('Remove online access?'))return;
+  const j=await post('/api/relay',clear?'clear=1':'host='+val('host')+'&key='+val('deviceKey'));
+  if(j.ok)$('deviceKey').value=''
+}
+function connection(up){
+  linked=up;$('connection').classList.toggle('online',up);
+  $('connection').textContent=demo?'Preview':up?(online?'Online':'Direct connection'):online&&!key?'Locked':'Offline';
+  if(!up){
+    timeSent=false;
+    $('rtcError').hidden=$('rtcWarning').hidden=true;
+    $('clearHistory').disabled=true;
+    $('feedBtn').disabled=true;
+    $('policy').textContent='Waiting for a live connection';
+    $('policyHelp').textContent='';
+    $('scheduleNote').textContent='Offline. Changes cannot be saved.';
+    $('say').textContent='Waiting for the feeder…';
+  }
+}
+function request(url,opts={}){
+  if(online) opts.headers={...opts.headers,Authorization:'Bearer '+key};
+  return fetch(url,opts).then(r=>{if(online&&r.status===401){lock();throw Error('key')}return r})
+}
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2600)}
 function val(id){return encodeURIComponent($(id).value)}
 async function post(url,body=''){
   if(demo){toast('Preview only. Nothing saved.');return {ok:true}}
-  try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+  if(!linked&&url!='/api/stop'){toast('Wait for the feeder to reconnect');return {ok:false}}
+  if(sending&&url!='/api/stop')return {ok:false};
+  sending=true;$('feedBtn').disabled=true;
+  try{const r=await request(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
       const j=await r.json();toast(j.msg||'Done');setTimeout(load,400);return j}
-  catch(e){toast('No answer from the feeder');return {ok:false}}
+  catch(e){toast('No confirmation. Check history before retrying.');return {ok:false}}finally{sending=false}
 }
-async function changeMode(mode){
-  if(mode==='wifi'&&!confirm('Pause all scheduled meals and keep Wi-Fi on until you choose Automatic?'))return;
-  const result=await post('/api/mode','mode='+mode);
-  if(result.ok && demo){S.automatic=mode==='auto';render()}
+async function changeSchedule(el){
+  const enabled=el.checked;
+  if(!enabled&&!confirm('Pause all scheduled meals in both modes?')){el.checked=true;return}
+  const result=await post('/api/mode','schedule='+(enabled?1:0));
+  if(result.ok && S)S.automatic=enabled;
+  el.checked=S?.automatic!==false;
+  if(demo)render();
+}
+function savePower(){
+  for(const id of ['p_retry','p_hotspot'])if(!$(id).value||!$(id).reportValidity())return toast('Enter both limits in whole minutes.');
+  return post('/api/power','light='+Number($('p_light').checked)+'&modem='+Number($('p_modem').checked)+'&retry='+val('p_retry')+'&hotspot='+val('p_hotspot'));
 }
 function step(d){grams=Math.min(60,Math.max(5,grams+d));$('g').textContent=grams+' g'}
-function feedNow(){post('/api/feed','g='+grams)}
+async function feedNow(){
+  const response=await post('/api/feed','g='+grams);
+  if(online&&!response.ok) toast(response.msg||'Check history before trying again.');
+}
 function syncPhoneTime(){return post('/api/time','epoch='+Math.floor(Date.now()/1000))}
 
 function pawSvg(full){return `<svg viewBox="0 0 20 20"><g fill="${full?'#3a3128':'none'}" stroke="#3a3128" stroke-width="1.5">
@@ -248,10 +356,14 @@ function drawMeals(){
   mealsDrawn=true;
 }
 function saveMeals(){
+  if(!S||!linked)return toast("Connect first");
   const p=S.meals.map((m,i)=>`e${i}=${$('e'+i).checked?1:0}&t${i}=${$('t'+i).value}&g${i}=${$('g'+i).value}`).join('&');
   post('/api/meals',p);
 }
 function fillSettings(){
+  const p=S.power||{light:1,modem:1,retry:5,hotspot:5};
+  for(const k of ['light','modem'])$('p_'+k).checked=!!p[k];
+  for(const k of ['retry','hotspot'])$('p_'+k).value=p[k];
   const s=S.set; for(const k of ['limit','maxbowl','gpt','inflight','rpm','back','screen']) $('s_'+k).value=s[k];
   $('s_usescale').checked=s.usescale; $('w_ssid').value=S.ssid||'';
 }
@@ -267,7 +379,7 @@ function saveWifi(){
 function sayLine(){
   if(S.alarm) return S.alarm==='Auger jammed'?"Something is stuck in there…":"My tank looks empty!";
   if(S.busy) return "Food is coming! "+Math.round(S.delivered)+" of "+Math.round(S.target)+" g";
-  if(S.automatic===false) return "Wi-Fi controlled. Use Feed Now.";
+  if(S.automatic===false) return "Scheduled meals paused.";
   if(!S.clock) return "Set the clock to resume automatic meals.";
   const h=+S.time.slice(0,2);
   if(h>=23||h<5) return "Sleeping. Next meal at "+(S.next||'–')+".";
@@ -278,6 +390,8 @@ function sayLine(){
 function fmtMin(m){return m<60?m+' min':Math.floor(m/60)+' h '+(m%60?m%60+' min':'')}
 
 function render(){
+  $('rtcError').hidden=!S.rtcSyncFailed;
+  $('rtcWarning').hidden=!S.batteryAlert;
   $('clock').textContent=S.time; $('date').textContent=S.date||'';
   $('say').textContent=sayLine();
   const cat=$('cat'); const h=+S.time.slice(0,2);
@@ -286,13 +400,17 @@ function render(){
   $('food').setAttribute('opacity',S.scale&&S.bowl>2?Math.min(1,S.bowl/25):0);
   $('alarm').classList.toggle('on',!!S.alarm); $('alarmText').textContent=S.alarm; $('alarmHelp').textContent=HELP[S.alarm]||'';
   const auto=S.automatic!==false, trouble=S.storage===false;
-  $('policy').textContent=(auto?'Automatic':'Wi-Fi controlled')+' | Clock '+(S.clock?'set':'unset');
-  $('policyHelp').textContent=trouble?'Storage error. Schedule paused.':!auto?'Schedule paused. Wi-Fi stays on.':!S.clock?'Schedule paused. Set the clock below.':'Enabled meals run even when Wi-Fi is off.';
+  $('policy').textContent=(S.online?'Online':'Offline')+(S.wifi==='hotspot'?' · Local hotspot':'')+' | Clock '+(S.clock?'set':'unset');
+  $('policyHelp').textContent=trouble?'Storage error. Schedule paused.':!auto?'Schedules paused. Use Give food to dispense.':!S.clock?'Schedule paused. Set the clock below.':'Enabled meals run offline too.';
   $('lastSuccess').textContent='Last completed feed: '+(S.success||'None recorded');
-  $('autoBtn').disabled=auto||S.busy;
-  $('wifiBtn').disabled=!auto||S.busy;
-  $('offBtn').disabled=!auto;
-  $('feedBtn').disabled=S.busy||trouble; $('stopBtn').style.display=S.busy?'':'none';
+  $('scheduleEnabled').checked=auto;
+  $('scheduleEnabled').disabled=S.busy||trouble||sending;
+  $('offBtn').disabled=false;
+  $('scheduleNote').textContent=trouble?'Storage error. Schedule paused.':!auto?'Scheduled meals paused in Settings.':!S.clock?'Clock unset. Schedule paused.':'Enabled meals run daily in Sri Lanka time.';
+  $('pairState').textContent=S.paired?'Pairing saved':'Not paired';
+  $('historyUpgrade').hidden=!!S.canClearHistory;
+  $('clearHistory').disabled=!S.canClearHistory||sending||S.busy||trouble;
+  $('feedBtn').disabled=sending||S.busy||trouble; $('stopBtn').style.display=S.busy?'':'none';
   $('barBox').style.display=S.busy?'':'none'; $('bar').style.width=(S.target?Math.min(100,S.delivered/S.target*100):0)+'%';
   $('prog').textContent=S.busy?Math.round(S.delivered)+' / '+Math.round(S.target)+' g':'';
   $('lastTxt').textContent=S.last||'';
@@ -304,24 +422,49 @@ function render(){
   $('foot').textContent='firmware '+S.fw+' · '+(S.wifi==='hotspot'?'feeder hotspot':'home Wi-Fi')+' · '+S.ip;
   if(!mealsDrawn){drawMeals();fillSettings()}
 }
+let logRevision=0;
+async function clearDiary(){
+  if(!confirm("Permanently clear the feeding diary, last feed and event history? Saved schedules and today's total will stay unchanged."))return;
+  $('clearHistory').disabled=true;
+  const result=await post('/api/history/clear','confirm=1');
+  if(result.ok){
+    logRevision++;
+    if(demo)DEMO_LOG.length=0;
+    $('log').innerHTML='<div class="muted">Nothing yet.</div>';
+  }
+  if(linked)load();
+}
 async function loadLog(){
-  try{const j=demo?{log:DEMO_LOG}:await (await fetch('/api/log')).json();
+  const revision=logRevision;
+  try{const j=demo?{log:DEMO_LOG}:await (await request('/api/log')).json();
+      if(revision!==logRevision)return;
       $('log').innerHTML=j.log.length?j.log.map(l=>`<div>${l.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`).join(''):'<div class="muted">Nothing yet.</div>'}catch(e){}
 }
 async function load(){
+  if(loading||sending||(online&&!key)||document.hidden)return;
+  loading=true;
   try{
-    S=demo?DEMO:await (await fetch('/api/status',{cache:'no-store'})).json();
-    if(!timeSent&&!demo&&!S.clock){timeSent=true;await syncPhoneTime()}
+    const next=demo?DEMO:await (await request('/api/status',{cache:'no-store'})).json();
+    if(!next.fw || (online&&!key))throw Error('offline');
+    S=next;connection(true);
+    if(!timeSent&&!demo&&!S.busy){
+      timeSent=true;
+      if(online)await post('/api/clockcheck');
+      else await syncPhoneTime();
+    }
     render();
-  }catch(e){ $('policy').textContent='Disconnected. Reconnecting…';$('feedBtn').disabled=true; }
-  loadLog();
+    if(!$('history').hidden)await loadLog();
+  }catch(e){connection(false)}finally{loading=false}
 }
-const DEMO={fw:"2.3.0",automatic:true,storage:true,time:new Date().toTimeString().slice(0,5),date:new Date().toDateString().slice(0,10),clock:true,busy:false,target:0,delivered:0,alarm:"",
+const DEMO={fw:"2.5.2",canClearHistory:true,online:true,automatic:true,storage:true,time:new Date().toTimeString().slice(0,5),date:new Date().toDateString().slice(0,10),clock:true,busy:false,target:0,delivered:0,alarm:"",
   last:"Meal: 20 g",scale:true,bowl:6,sensor:true,angle:123,today:40,limit:120,next:"18:00",nextIn:95,wifi:"home",ip:"192.168.1.42",ssid:"MyHome",
-  set:{limit:120,maxbowl:30,gpt:8.2,inflight:1.5,rpm:40,back:0.25,usescale:true,screen:60},
+  set:{limit:120,maxbowl:30,gpt:8.2,inflight:1.5,rpm:40,back:0.25,usescale:true,screen:30},
   meals:[{on:true,t:"07:00",g:20},{on:true,t:"12:00",g:20},{on:true,t:"18:00",g:20},{on:false,t:"22:00",g:20},{on:false,t:"03:00",g:20},{on:false,t:"15:00",g:20}]};
 const DEMO_LOG=["19/12 12:00  Meal: 20 g","19/12 11:58  Since the last feed the cat ate 18 g","19/12 07:00  Meal: 20 g"];
-load(); setInterval(load,2500);
+window.addEventListener('hashchange',()=>{navigate();load()});
+document.addEventListener('visibilitychange',load);
+window.addEventListener('online',()=>{timeSent=false;load()});
+navigate();connection(false);load();setInterval(load,online?12000:3000);
 </script>
 </body>
 </html>

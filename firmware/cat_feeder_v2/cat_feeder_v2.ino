@@ -9,6 +9,7 @@
 constexpr char OLED_TIME_FORMAT[] = "%H:%M:%S";
 #include "display.h"
 #include "net.h"
+#include "power.h"
 
 FeederMode mode = FeederMode::Home;
 uint8_t selection = 0;
@@ -18,18 +19,27 @@ bool showingManualResult = false, splash = false;
 
 void chooseMenuOption() {
   if (motorOccupied()) return;
-  if (selection == 0) {
-    if (!setOperatingMode(true)) return;
-    wifiOff();
+  if (selection == (mode == FeederMode::OfflineMenu ? 3 : 2)) {
+    // Navigation alone never starts a turn or changes connectivity.
+    mode = mode == FeederMode::OfflineMenu ? FeederMode::Menu : FeederMode::Home;
+    selection = 0;
+  } else if (mode == FeederMode::Menu) {
+    const bool online = selection == 1;
+    if (!selectNetwork(online)) return;
+    mode = online ? FeederMode::Home : FeederMode::OfflineMenu;
+    selection = 0;
+  } else if (selection == 0) {
+    if (!storageReady || (!scheduleEnabled && !storeFlag("schedule", scheduleEnabled, true))) return;
+    logEvent("Offline automatic feeding selected");
     mode = FeederMode::Home;
   } else if (selection == 1) {
     if (!requestManualTurn()) return;
     mode = FeederMode::Manual;
     showingManualResult = false;
-  } else {
-    wifiOn();
-    mode = FeederMode::Home;
+  } else if (openDashboard()) {
+    mode = FeederMode::Local;
   }
+  menuAt = millis();
   screenWake();
 }
 
@@ -48,7 +58,7 @@ void buttonLoop() {
   }
 
   buttonDown = stableDown;
-  if (pressed && stableDown && rawDown && mode == FeederMode::Menu &&
+  if (pressed && stableDown && rawDown && (mode == FeederMode::Menu || mode == FeederMode::OfflineMenu) &&
       now - downAt >= BUTTON_HOLD_MS) {
     pressed = false;  // Consume the hold, including its eventual release.
     chooseMenuOption();
@@ -58,7 +68,7 @@ void buttonLoop() {
   stableDown = rawDown;
   buttonDown = stableDown;
   if (stableDown) {
-    pressed = mode != FeederMode::Manual;
+    pressed = mode != FeederMode::Manual && !(mode == FeederMode::Local && oledOk && !screenOn);
     downAt = rawChangedAt;
     menuAt = now;
     screenWake();
@@ -66,12 +76,17 @@ void buttonLoop() {
   }
   if (!pressed) return;
   pressed = false;
-  if (mode == FeederMode::Menu) {
+  if ((mode == FeederMode::Menu || mode == FeederMode::OfflineMenu)) {
     if (rawChangedAt - downAt >= BUTTON_HOLD_MS) chooseMenuOption();
-    else selection = (selection + 1) % 3;
+    else selection = (selection + 1) % (mode == FeederMode::OfflineMenu ? 4 : 3);
     return;
   }
 
+  if (mode == FeederMode::Local) {
+    joinSavedNetwork();
+    mode = FeederMode::Home;
+    return;
+  }
   if (mode == FeederMode::Home && !motorOccupied()) {
     selection = 0;
     mode = FeederMode::Menu;
@@ -99,7 +114,7 @@ void setup() {
 
   Wire.begin(PIN_SDA, PIN_SCL, 100000);
   displayInit();
-  kittenSplash();
+  kittenSplash(false);
   splashAt = millis();
   splash = oledOk;
   motorInit();
@@ -116,13 +131,17 @@ void setup() {
   if (!oledOk) Serial.println("SH1106 OLED not found");
 
   xTaskCreatePinnedToCore(feedTask, "feed", 8192, nullptr, 2, nullptr, 1);
-  if (!automatic) wifiOn();
+  joinSavedNetwork();
+  startRelay();
   if (!clockOk) logEvent("Schedule paused until the clock is set");
 }
 
 void loop() {
   static uint32_t lastSecond = 0, lastScreen = 0, lastRtcSync = 0;
   const uint32_t now = millis();
+  static bool blinking = false;
+  const bool blink = now - splashAt >= 720 && now - splashAt < 940;
+  if (splash && blinking != blink) { blinking = blink; kittenSplash(blink); }
   if (splash && now - splashAt >= 1800) { splash = false; screenWake(); }
   if (!splash) buttonLoop();
   scaleUpdate();
@@ -137,7 +156,9 @@ void loop() {
     checkSchedule();
   }
   wifiLoop();
-  if (mode == FeederMode::Menu && !buttonDown && now - menuAt >= 30000UL)
+  relayLoop();
+  if (mode == FeederMode::Local && wifiState != WIFI_AP_ON) mode = FeederMode::Home;
+  if ((mode == FeederMode::Menu || mode == FeederMode::OfflineMenu) && !buttonDown && millis() - menuAt >= 30000UL)
     mode = FeederMode::Home;
   if (mode == FeederMode::Manual && manualStatus.load() != ManualStatus::Running) {
     if (!showingManualResult) { manualDoneAt = now; showingManualResult = true; }
@@ -161,5 +182,5 @@ void loop() {
     lastRtcSync = now;
     if (!clockFromRtc()) logEvent("RTC unavailable, using ESP32 clock");
   }
-  delay(5);
+  if (splash || mode != FeederMode::Home || buttonDown || !idleSleep()) delay(5);
 }

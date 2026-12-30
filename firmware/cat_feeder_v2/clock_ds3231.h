@@ -21,6 +21,9 @@ static uint8_t bcd2dec(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
 static uint8_t dec2bcd(uint8_t v) { return ((v / 10) << 4) | (v % 10); }
 
 bool rtcPresent = false;
+bool rtcSyncFailed = false;
+bool rtcStopped = false;
+constexpr int RTC_ALERT_SECONDS = 300;
 
 void rtcInit() {
   if (!i2cLock(500)) return;
@@ -44,7 +47,8 @@ bool rtcRead(struct tm& t) {
     if (Wire.endTransmission(false) == 0 && Wire.requestFrom((uint8_t)DS3231_ADDR, (uint8_t)1) == 1) { status = Wire.read(); ok = true; }
   }
   i2cUnlock();
-  if (!ok || (status & 0x80)) return false;          // bit 7 = oscillator stopped: time not valid
+  rtcStopped = ok && (status & 0x80);
+  if (!ok || rtcStopped) return false;          // bit 7 = oscillator stopped: time not valid
   t = {};
   t.tm_sec  = bcd2dec(b[0] & 0x7F);
   t.tm_min  = bcd2dec(b[1] & 0x7F);

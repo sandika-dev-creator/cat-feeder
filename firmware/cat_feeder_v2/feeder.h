@@ -321,7 +321,7 @@ void checkSchedule() {
   static int submitted = -1;
   static int waiting = -1;
   struct tm t;
-  if (!automatic || !storageReady || !localNow(t)) return;
+  if (!scheduleEnabled || !storageReady || !localNow(t)) return;
   const int key = minuteKey(t);
   if (waiting >= 0 && waiting != key) {
     setResult("Meal: skipped, motor busy for entire minute");
@@ -341,7 +341,7 @@ void checkSchedule() {
 
 // Next enabled meal from now (for the screen and the web page). Returns -1 if none.
 int nextMeal(int& inMinutes) {
-  if (!automatic || !storageReady) return -1;
+  if (!scheduleEnabled || !storageReady) return -1;
   struct tm t;
   if (!localNow(t)) return -1;
   int now = t.tm_hour * 60 + t.tm_min, best = -1, bestD = 99999;

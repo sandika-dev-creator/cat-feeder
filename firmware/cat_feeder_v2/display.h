@@ -1,7 +1,7 @@
 #pragma once
 #include <U8g2lib.h>
 
-enum class FeederMode : uint8_t { Menu, Manual, Home };
+enum class FeederMode : uint8_t { Menu, OfflineMenu, Manual, Local, Home };
 
 U8G2_SH1106_128X64_NONAME_F_HW_I2C oled(
   U8G2_R0, U8X8_PIN_NONE, PIN_SCL, PIN_SDA
@@ -25,10 +25,11 @@ void displayInit() {
   screenWake();
 }
 
-extern String wifiLine();
+String localPassword;
+const char* linkLabel();
 
 // A little tabby peeking over its paws, drawn directly on the SH1106.
-void kittenSplash() {
+void kittenSplash(bool blink) {
   if (!oledOk || !i2cLock(200)) return;
   oled.clearBuffer();
   oled.setDrawColor(1);
@@ -39,12 +40,15 @@ void kittenSplash() {
   oled.drawTriangle(44, 16, 45, 7, 51, 12);
   oled.drawTriangle(84, 16, 83, 7, 77, 12);
   for (int x = 58; x <= 70; x += 6) oled.drawTriangle(x-2, 8, x+2, 8, x, x==64 ? 16 : 13);
-  for (int x : {54,74}) oled.drawDisc(x, 23, 4);
+  for (int x : {54,74}) {
+    if (blink) oled.drawRBox(x-4,22,9,2,1);
+    else oled.drawDisc(x, 23, 4);
+  }
   oled.drawTriangle(61, 26, 67, 26, 64, 29);
   oled.drawLine(64, 29, 61, 32); oled.drawLine(61, 32, 58, 30);
   oled.drawLine(64, 29, 67, 32); oled.drawLine(67, 32, 70, 30);
   oled.setDrawColor(1);
-  for (int x : {54,74}) oled.drawDisc(x-1, 22, 1);
+  if (!blink) for (int x : {54,74}) oled.drawDisc(x-1, 22, 1);
   for (int side : {-1,1}) {
     for (int y=-1; y<=1; y++) oled.drawLine(64+side*23,27+y*3,64+side*35,27+y*6);
     int x = 64+side*17;
@@ -59,6 +63,11 @@ void kittenSplash() {
   }
   oled.setFont(u8g2_font_ncenB10_tr);
   oled.drawStr((128-oled.getStrWidth("Meaw"))/2, 60, "Meaw");
+  for (int x : {30,98}) {
+    oled.drawFilledEllipse(x,57,4,3);
+    oled.drawDisc(x-5,53,1); oled.drawDisc(x+5,53,1);
+    oled.drawDisc(x-2,50,1); oled.drawDisc(x+2,50,1);
+  }
   oled.sendBuffer();
   i2cUnlock();
 }
@@ -67,9 +76,10 @@ void displayUpdate(FeederMode mode, uint8_t selection, bool buttonDown, bool ref
   static uint8_t nextRow = 8;
   if (!oledOk) return;
   const Alarm alarm = feedStatus.alarm;
-  const bool want = mode != FeederMode::Home || alarm != ALARM_NONE ||
+  const bool want = (mode != FeederMode::Home && mode != FeederMode::Local) || alarm != ALARM_NONE ||
                     feedStatus.busy || millis() - lastWakeMs < cfg.screenOffS * 1000UL;
   if (want != screenOn) {
+    refresh = true;
     if (!i2cLock(20)) return;
     oled.setPowerSave(want ? 0 : 1);
     i2cUnlock();
@@ -82,14 +92,29 @@ void displayUpdate(FeederMode mode, uint8_t selection, bool buttonDown, bool ref
     oled.clearBuffer();
     oled.setFont(u8g2_font_6x12_tr);
 
-    if (mode == FeederMode::Menu) {
-      const char* labels[] = {"Automatic", "Manual: one turn", "Wi-Fi: dashboard"};
-      for (int i=0; i<3; ++i) {
+    if (mode == FeederMode::Local) {
+      oled.setFont(u8g2_font_8x13B_tr);
+      oled.drawStr(0, 12, "SSID: " AP_NAME);
+      oled.setFont(u8g2_font_6x12_tr);
+      oled.drawStr(0, 28, "Password");
+      oled.setFont(u8g2_font_8x13B_tr);
+      // 16 characters per line on the 128-pixel display.
+      char first[17];
+      strlcpy(first, localPassword.c_str(), sizeof(first));
+      oled.drawStr(0, 44, first);
+      if (localPassword.length() > 16)
+        oled.drawStr(0, 60, localPassword.c_str() + 16);
+    } else if (mode == FeederMode::Menu || mode == FeederMode::OfflineMenu) {
+      const char* menu[] = {"Offline", "Online", "Back"};
+      const char* actions[] = {"Automatic feeding", "Manual feeding", "Wi-Fi control", "Back"};
+      bool submenu = mode == FeederMode::OfflineMenu;
+      const int pitch = submenu ? 12 : 15;
+      for (int i=0; i<(submenu ? 4 : 3); ++i) {
         if (selection == i) {
-          oled.drawRBox(0,i*15,128,14,3);
+          oled.drawRBox(0,i*pitch,128,pitch-1,3);
           oled.setDrawColor(0);
         }
-        oled.drawStr(6,11+i*15,labels[i]);
+        oled.drawStr(6,10+i*pitch,submenu ? actions[i] : menu[i]);
         oled.setDrawColor(1);
       }
       oled.drawStr(0,60,!storageReady ? "Storage error" : motorOccupied() ? "Motor busy" : buttonDown ? "Hold 1s to select" : "Tap: move  Hold: OK");
@@ -115,19 +140,18 @@ void displayUpdate(FeederMode mode, uint8_t selection, bool buttonDown, bool ref
       oled.setFont(u8g2_font_ncenB10_tr);
       oled.drawStr(0, 13, timeText(OLED_TIME_FORMAT).c_str());
       oled.setFont(u8g2_font_6x12_tr);
-      oled.drawStr(87, 12, automatic ? "AUTO" : "WI-FI");
+
       int minutes;
       const int meal = nextMeal(minutes);
       char line[24];
       if (meal >= 0) {
-        snprintf(line, sizeof(line), "Next %02d:%02d  %.0f g", cfg.meals[meal].hour,
-                 cfg.meals[meal].minute, cfg.meals[meal].grams);
+        snprintf(line, sizeof(line), "Next meal  %02d:%02d", cfg.meals[meal].hour, cfg.meals[meal].minute);
         oled.drawStr(0, 26, line);
       } else {
-        oled.drawStr(0, 26, !storageReady ? "Storage error" : !automatic ? "Schedules paused" : clockValid() ? "No meals set" : "Set clock via Wi-Fi");
+        oled.drawStr(0, 26, !storageReady ? "Storage error" : !scheduleEnabled ? "Schedules paused" : clockValid() ? "No meals set" : "Set clock via Wi-Fi");
       }
-      oled.drawStr(0, 39, wifiLine().c_str());
-      oled.drawStr(0, 53, alarm == ALARM_NONE ? "Click to open menu" : alarmText(alarm));
+      oled.drawStr(0, 41, linkLabel());
+      oled.drawStr(0, 58, alarm != ALARM_NONE ? alarmText(alarm) : rtcSyncFailed ? "Check clock wiring" : batteryAlert ? "Check RTC battery" : "Click to open menu");
     }
   }
 

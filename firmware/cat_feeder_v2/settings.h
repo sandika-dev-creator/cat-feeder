@@ -37,14 +37,31 @@ struct Settings {
 
 Settings cfg;
 // Keep v3 configuration and day blobs compatible with installed feeders.
-bool automatic = true;
-bool storageReady = true;
-bool storePolicy(bool enable) {
+bool scheduleEnabled = true;
+bool onlineSelected = false;
+bool batteryAlert = false;
+struct PowerPlan {
+  uint8_t lightSleep = 1;
+  uint8_t modemSleep = 1;
+  uint8_t retryMinutes = 5;
+  uint8_t hotspotMinutes = 5;
+} powerPlan;
+
+bool savePower(const PowerPlan& next) {
   Preferences p;
   if (!p.begin("feeder", false)) return false;
-  bool saved = p.putBool("automatic", enable) == 1;
+  bool saved = p.putBytes("power", &next, sizeof(next)) == sizeof(next);
   p.end();
-  if (saved) automatic = enable;
+  if (saved) powerPlan = next;
+  return saved;
+}
+bool storageReady = true;
+bool storeFlag(const char* name, bool& target, bool enable) {
+  Preferences p;
+  if (!p.begin("feeder", false)) return false;
+  bool saved = p.putBool(name, enable) == 1;
+  p.end();
+  if (saved) target = enable;
   return saved;
 }
 
@@ -69,7 +86,7 @@ void defaultSettings() {
   cfg.scaleOffset  = 0;
   cfg.sensorSign   = 0;
   cfg.useScale     = true;
-  cfg.screenOffS   = 60;
+  cfg.screenOffS   = 30;
   strlcpy(cfg.apPass, DEFAULT_AP_PASS, sizeof(cfg.apPass));
 }
 
@@ -84,7 +101,16 @@ bool saveSettings() {
 void loadSettings() {
   Preferences prefs;
   if (!prefs.begin("feeder", false)) { storageReady = false; return; }
-  automatic = prefs.getBool("automatic", true);
+  // Retire the old combined operating mode. Neither connectivity choice disables meals.
+  batteryAlert = prefs.getBool("rtcAlert", false);
+  onlineSelected = prefs.getBool("online", false);
+  scheduleEnabled = prefs.getBool("schedule", true);
+  if (prefs.getBytesLength("power") == sizeof(powerPlan)) {
+    PowerPlan loaded;
+    if (prefs.getBytes("power",&loaded,sizeof(loaded)) == sizeof(loaded) &&
+        loaded.retryMinutes >= 1 && loaded.retryMinutes <= 60 &&
+        loaded.hotspotMinutes >= 1 && loaded.hotspotMinutes <= 30) powerPlan = loaded;
+  }
   bool existing = prefs.isKey("cfg");
   size_t n = existing ? prefs.getBytes("cfg", &cfg, sizeof(cfg)) : 0;
   prefs.end();

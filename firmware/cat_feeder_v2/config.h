@@ -50,9 +50,8 @@
 // ---------- buttons, screen, Wi-Fi ----------
 #define BUTTON_DEBOUNCE_MS    20
 #define BUTTON_HOLD_MS       1000
-#define WIFI_ON_MINUTES        5     // Wi-Fi switches itself off after this long without use
-#define STA_TIMEOUT_MS     20000     // no home Wi-Fi after 20 s -> own hotspot
-#define AP_NAME   "CatFeeder"        // the feeder's own hotspot (when your Wi-Fi is not reachable)
+#define STA_TIMEOUT_MS     15000UL   // maximum duration of one connection attempt
+#define AP_NAME   "CatFeeder"        // the feeder's own hotspot (opened from the OLED)
 #define HOSTNAME  "catfeeder"        // http://catfeeder.local on your Wi-Fi
 #define TIMEZONE  "<+0530>-5:30"     // Sri Lanka, UTC+5:30 (POSIX format: the sign is the other way round)
 #define NTP_1     "pool.ntp.org"
@@ -63,4 +62,4 @@
 #define DEFAULT_AP_PASS   "catfeeder123"     // hotspot password, at least 8 characters
 #define OTA_PASS          "change-me"        // password for over-the-air updates from the Arduino IDE
 
-#define FW_VERSION  "2.3.0"
+#define FW_VERSION  "2.5.2"
