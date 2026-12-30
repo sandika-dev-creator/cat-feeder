@@ -82,7 +82,6 @@ header h1{font-size:clamp(21px,6vw,28px)}
 #connection{font-size:12px;display:inline-flex;align-items:center;gap:6px;margin-top:6px;color:var(--soft)}
 #connection:before{content:"";display:block;border-radius:50%;width:8px;height:8px;background:#cd7549}
 #connection.online:before{background:#43805a}
-#gear{font-size:24px;line-height:1;padding:10px}
 nav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;bottom:12px;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(94%,492px);background:#fff;border:2px solid var(--ink);border-radius:20px;padding:5px;box-shadow:0 4px 0 var(--ink);z-index:4}
 nav a{text-decoration:none;text-align:center;font-size:13px;font-weight:bold;padding:13px 0;border-radius:13px;color:var(--ink)}
 nav a.current{background:var(--butter2)}
@@ -100,7 +99,7 @@ section>h2{margin:22px 0 10px;font-size:24px}
 <body>
 <main>
 <header><div><h1>Rezukhie's feeder</h1><span id="connection" role="status">Connecting</span></div>
-<button id="gear" aria-label="Settings" onclick="location.hash='settings'">&#9881;</button></header>
+</header>
 <div id="access" class="card" hidden>
   <h2>Connect to your feeder</h2><label for="ownerKey">Private owner key</label>
   <input type="password" id="ownerKey" autocomplete="off" placeholder="Paste your key">
