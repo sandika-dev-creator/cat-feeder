@@ -55,7 +55,10 @@ bool rtcRead(struct tm& t) {
   t.tm_isdst = 0;
   bool sane = t.tm_year >= 124 && t.tm_mon >= 0 && t.tm_mon < 12 && t.tm_mday >= 1 && t.tm_mday <= 31 &&
               t.tm_hour < 24 && t.tm_min < 60 && t.tm_sec < 60;
-  return sane;
+  if (!sane || (b[2] & 0x40)) return false;
+  struct tm check = t;
+  return mktime(&check) != (time_t)-1 && check.tm_mday == t.tm_mday &&
+         check.tm_mon == t.tm_mon && check.tm_year == t.tm_year;
 }
 
 bool rtcWrite(const struct tm& t) {
@@ -95,9 +98,10 @@ bool rtcWrite(const struct tm& t) {
 }
 
 // ---------- the ESP32's own clock ----------
+bool clockTrusted = false;
 bool clockValid() {
   time_t now = time(nullptr);
-  return now > 1704067200;               // after 1 Jan 2024 = it has been set
+  return clockTrusted && now >= 1704067200;               // after 1 Jan 2024 = it has been set
 }
 
 bool localNow(struct tm& t) {
@@ -112,7 +116,7 @@ void setClockLocal(struct tm t) {
   t.tm_isdst = 0;
   time_t epoch = mktime(&t);             // mktime uses TIMEZONE (set in setup)
   struct timeval tv = { epoch, 0 };
-  settimeofday(&tv, nullptr);
+  clockTrusted = settimeofday(&tv, nullptr) == 0;
 }
 
 // Called at start-up and every few hours: take the time from the DS3231.
@@ -120,7 +124,7 @@ bool clockFromRtc() {
   struct tm t;
   if (!rtcRead(t)) return false;
   setClockLocal(t);
-  return true;
+  return clockValid();
 }
 
 // Called after an internet time sync or a time set from the phone: store it in the DS3231.

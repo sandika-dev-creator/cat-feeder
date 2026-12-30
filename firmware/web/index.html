@@ -144,6 +144,16 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
     <div class="sub" style="margin-top:8px" id="next">&nbsp;</div>
   </div>
 
+  <div class="card">
+    <h2>Default operating mode</h2>
+    <div id="policy"></div>
+    <p class="sub" id="policyHelp"></p>
+    <div class="row">
+      <button id="autoBtn" onclick="changeMode('auto')">Automatic</button>
+      <button id="wifiBtn" onclick="changeMode('wifi')">Wi-Fi controlled</button>
+    </div>
+    <p class="sub" id="lastSuccess"></p>
+  </div>
   <!-- meals -->
   <div class="card">
     <h2>Meal times</h2>
@@ -196,8 +206,8 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
       <label for="w_pass">Home Wi-Fi password</label><input id="w_pass" type="password">
       <label for="w_ap">Feeder hotspot password (8+)</label><input id="w_ap" type="password" placeholder="unchanged">
     </div>
-    <div class="row" style="margin-top:10px"><button onclick="post('/api/wifioff')">Wi-Fi off now</button><button onclick="saveWifi()">Save</button></div>
-    <p class="sub">Wi-Fi switches itself off 15 minutes after you stop using this page. Select Wi-Fi on the feeder to bring it back.</p>
+    <div class="row" style="margin-top:10px"><button id="offBtn" onclick="post('/api/wifioff')">Wi-Fi off now</button><button onclick="saveWifi()">Save</button></div>
+    <p class="sub">In Automatic, Wi-Fi turns off five minutes after the last dashboard request. Close this page to start the timeout. Select Wi-Fi on the feeder to bring it back.</p>
   </details>
 
   <footer id="foot">&nbsp;</footer>
@@ -206,17 +216,22 @@ footer{text-align:center;color:var(--soft);font-size:13px;margin-top:20px}
 
 <script>
 const $=id=>document.getElementById(id);
-let S=null,grams=20,demo=false,timeSent=false,mealsDrawn=false;
+let S=null,grams=20,demo=location.protocol==="file:",timeSent=false,mealsDrawn=false;
 const HELP={"Auger jammed":"The auger is stuck. Unplug, free it by hand, then press OK.",
             "Tank empty?":"No food came out. Fill the tank.","Angle sensor/magnet":"Check the magnet on the auger."};
 
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),2600)}
 function val(id){return encodeURIComponent($(id).value)}
 async function post(url,body=''){
-  if(demo){toast('Demo: '+url);return {ok:true}}
+  if(demo){toast('Preview only. Nothing saved.');return {ok:true}}
   try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
       const j=await r.json();toast(j.msg||'Done');setTimeout(load,400);return j}
   catch(e){toast('No answer from the feeder');return {ok:false}}
+}
+async function changeMode(mode){
+  if(mode==='wifi'&&!confirm('Pause all scheduled meals and keep Wi-Fi on until you choose Automatic?'))return;
+  const result=await post('/api/mode','mode='+mode);
+  if(result.ok && demo){S.automatic=mode==='auto';render()}
 }
 function step(d){grams=Math.min(60,Math.max(5,grams+d));$('g').textContent=grams+' g'}
 function feedNow(){post('/api/feed','g='+grams)}
@@ -252,6 +267,8 @@ function saveWifi(){
 function sayLine(){
   if(S.alarm) return S.alarm==='Auger jammed'?"Something is stuck in there…":"My tank looks empty!";
   if(S.busy) return "Food is coming! "+Math.round(S.delivered)+" of "+Math.round(S.target)+" g";
+  if(S.automatic===false) return "Wi-Fi controlled. Use Feed Now.";
+  if(!S.clock) return "Set the clock to resume automatic meals.";
   const h=+S.time.slice(0,2);
   if(h>=23||h<5) return "Sleeping. Next meal at "+(S.next||'–')+".";
   if(S.scale&&S.bowl>3) return "There's still "+Math.round(S.bowl)+" g in my bowl.";
@@ -268,14 +285,21 @@ function render(){
   $('hero').classList.toggle('feeding',S.busy);
   $('food').setAttribute('opacity',S.scale&&S.bowl>2?Math.min(1,S.bowl/25):0);
   $('alarm').classList.toggle('on',!!S.alarm); $('alarmText').textContent=S.alarm; $('alarmHelp').textContent=HELP[S.alarm]||'';
-  $('feedBtn').disabled=S.busy||S.automatic===false; $('stopBtn').style.display=S.busy?'':'none';
+  const auto=S.automatic!==false, trouble=S.storage===false;
+  $('policy').textContent=(auto?'Automatic':'Wi-Fi controlled')+' | Clock '+(S.clock?'set':'unset');
+  $('policyHelp').textContent=trouble?'Storage error. Schedule paused.':!auto?'Schedule paused. Wi-Fi stays on.':!S.clock?'Schedule paused. Set the clock below.':'Enabled meals run even when Wi-Fi is off.';
+  $('lastSuccess').textContent='Last completed feed: '+(S.success||'None recorded');
+  $('autoBtn').disabled=auto||S.busy;
+  $('wifiBtn').disabled=!auto||S.busy;
+  $('offBtn').disabled=!auto;
+  $('feedBtn').disabled=S.busy||trouble; $('stopBtn').style.display=S.busy?'':'none';
   $('barBox').style.display=S.busy?'':'none'; $('bar').style.width=(S.target?Math.min(100,S.delivered/S.target*100):0)+'%';
   $('prog').textContent=S.busy?Math.round(S.delivered)+' / '+Math.round(S.target)+' g':'';
   $('lastTxt').textContent=S.last||'';
   $('bowl').textContent=S.scale?Math.round(S.bowl)+' g':'no scale';
   $('today').textContent=Math.round(S.today); $('limit').textContent=S.limit;
   const n=10,full=Math.round(Math.min(1,S.today/S.limit)*n); $('paws').innerHTML=Array.from({length:n},(_,i)=>pawSvg(i<full)).join('');
-  $('next').textContent=S.next?'Next meal '+S.next+(S.nextIn>=0?' · in '+fmtMin(S.nextIn):''):'No meals switched on';
+  $('next').textContent=!auto||!S.clock||trouble?'Schedule paused':S.next?'Next meal '+S.next+(S.nextIn>=0?' · in '+fmtMin(S.nextIn):''):'No meals switched on';
   $('sensorTxt').textContent=S.sensor?'Angle sensor OK, auger at '+Math.round(S.angle)+'°':'Angle sensor or magnet not found: feeding still works, without jam checks.';
   $('foot').textContent='firmware '+S.fw+' · '+(S.wifi==='hotspot'?'feeder hotspot':'home Wi-Fi')+' · '+S.ip;
   if(!mealsDrawn){drawMeals();fillSettings()}
@@ -289,10 +313,10 @@ async function load(){
     S=demo?DEMO:await (await fetch('/api/status',{cache:'no-store'})).json();
     if(!timeSent&&!demo&&!S.clock){timeSent=true;await syncPhoneTime()}
     render();
-  }catch(e){ if(!S){demo=true;S=DEMO;render();toast('Demo mode (not connected to the feeder)')} }
+  }catch(e){ $('policy').textContent='Disconnected. Reconnecting…';$('feedBtn').disabled=true; }
   loadLog();
 }
-const DEMO={fw:"2.0.0",time:new Date().toTimeString().slice(0,5),date:new Date().toDateString().slice(0,10),clock:true,busy:false,target:0,delivered:0,alarm:"",
+const DEMO={fw:"2.3.0",automatic:true,storage:true,time:new Date().toTimeString().slice(0,5),date:new Date().toDateString().slice(0,10),clock:true,busy:false,target:0,delivered:0,alarm:"",
   last:"Meal: 20 g",scale:true,bowl:6,sensor:true,angle:123,today:40,limit:120,next:"18:00",nextIn:95,wifi:"home",ip:"192.168.1.42",ssid:"MyHome",
   set:{limit:120,maxbowl:30,gpt:8.2,inflight:1.5,rpm:40,back:0.25,usescale:true,screen:60},
   meals:[{on:true,t:"07:00",g:20},{on:true,t:"12:00",g:20},{on:true,t:"18:00",g:20},{on:false,t:"22:00",g:20},{on:false,t:"03:00",g:20},{on:false,t:"15:00",g:20}]};

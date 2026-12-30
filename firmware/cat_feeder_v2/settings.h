@@ -5,6 +5,7 @@
 // ============================================================================
 #pragma once
 #include <Preferences.h>
+#include <stddef.h>
 
 #define SETTINGS_VERSION 3
 
@@ -35,14 +36,24 @@ struct Settings {
 };
 
 Settings cfg;
-Preferences prefs;
+// Keep v3 configuration and day blobs compatible with installed feeders.
+bool automatic = true;
+bool storageReady = true;
+bool storePolicy(bool enable) {
+  Preferences p;
+  if (!p.begin("feeder", false)) return false;
+  bool saved = p.putBool("automatic", enable) == 1;
+  p.end();
+  if (saved) automatic = enable;
+  return saved;
+}
 
 void defaultSettings() {
   memset(&cfg, 0, sizeof(cfg));
   cfg.version = SETTINGS_VERSION;
   const uint8_t h[MAX_MEALS] = {7, 12, 18, 22, 3, 15};
   for (int i = 0; i < MAX_MEALS; i++) {
-    cfg.meals[i].on = i < 3;
+    cfg.meals[i].on = false;  // Never arm example meals on a fresh board.
     cfg.meals[i].hour = h[i];
     cfg.meals[i].minute = 0;
     cfg.meals[i].grams = 20;
@@ -62,39 +73,52 @@ void defaultSettings() {
   strlcpy(cfg.apPass, DEFAULT_AP_PASS, sizeof(cfg.apPass));
 }
 
-void saveSettings() {
-  prefs.begin("feeder", false);
-  prefs.putBytes("cfg", &cfg, sizeof(cfg));
+bool saveSettings() {
+  Preferences prefs;
+  if (!prefs.begin("feeder", false)) return false;
+  bool saved = prefs.putBytes("cfg", &cfg, sizeof(cfg)) == sizeof(cfg);
   prefs.end();
+  return saved;
 }
 
 void loadSettings() {
-  prefs.begin("feeder", true);
-  size_t n = prefs.getBytes("cfg", &cfg, sizeof(cfg));
+  Preferences prefs;
+  if (!prefs.begin("feeder", false)) { storageReady = false; return; }
+  automatic = prefs.getBool("automatic", true);
+  bool existing = prefs.isKey("cfg");
+  size_t n = existing ? prefs.getBytes("cfg", &cfg, sizeof(cfg)) : 0;
   prefs.end();
   if (n != sizeof(cfg) || cfg.version != SETTINGS_VERSION) {
     defaultSettings();
-    saveSettings();
+    storageReady = !existing && saveSettings();
   }
 }
 
 // ---------- the day's running totals (also kept, so a power cut can't reset the daily limit) ----------
 struct DayState {
-  int   yday;           // day of the year these numbers belong to
+  int   yday;           // year-aware day number (legacy values 0..365)
   float givenG;         // food given today
-  int   lastMealKey;    // yday*1440 + minute of the last scheduled meal: never feed the same meal twice
+  int   lastMealKey;    // day number * 1440 + minute of the last scheduled meal: never feed the same meal twice
   float afterFeedG;     // bowl weight right after the last feed (to work out how much the cat ate)
+  float pendingG;       // reserved before motion, cleared when measured totals are saved
 } day;
 
-void saveDay() {
-  prefs.begin("feeder", false);
-  prefs.putBytes("day", &day, sizeof(day));
+bool saveDay() {
+  Preferences prefs;
+  if (!prefs.begin("feeder", false)) return false;
+  bool saved = prefs.putBytes("day", &day, sizeof(day)) == sizeof(day);
   prefs.end();
+  return saved;
 }
 
 void loadDay() {
-  prefs.begin("feeder", true);
-  size_t n = prefs.getBytes("day", &day, sizeof(day));
+  Preferences prefs;
+  if (!prefs.begin("feeder", false)) { storageReady = false; return; }
+  bool existing = prefs.isKey("day");
+  const size_t len = existing ? prefs.getBytesLength("day") : 0;
+  const bool supported = len == sizeof(day) || len == offsetof(DayState, pendingG);
+  size_t n = supported ? prefs.getBytes("day", &day, len) : 0;
+  if (existing && (!supported || n != len)) storageReady = false;
   prefs.end();
-  if (n != sizeof(day)) { day.yday = -1; day.givenG = 0; day.lastMealKey = -1; day.afterFeedG = NAN; }
+  if (!n) { day.yday = -1; day.givenG = 0; day.lastMealKey = -1; day.afterFeedG = NAN; }
 }

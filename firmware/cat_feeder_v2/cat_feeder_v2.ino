@@ -10,22 +10,27 @@ constexpr char OLED_TIME_FORMAT[] = "%H:%M:%S";
 #include "display.h"
 #include "net.h"
 
-FeederMode mode = FeederMode::Menu;
-bool wifiSelected = false;
+FeederMode mode = FeederMode::Home;
+uint8_t selection = 0;
 bool buttonDown = false;
-String rtcMenuText = "Checking clock";
-uint32_t manualDoneAt = 0;
-bool showingManualResult = false;
+uint32_t manualDoneAt = 0, menuAt = 0, splashAt = 0;
+bool showingManualResult = false, splash = false;
 
 void chooseMenuOption() {
-  if (wifiSelected) {
-    mode = FeederMode::Automatic;
-    wifiOn();
-  } else {
+  if (motorOccupied()) return;
+  if (selection == 0) {
+    if (!setOperatingMode(true)) return;
+    wifiOff();
+    mode = FeederMode::Home;
+  } else if (selection == 1) {
+    if (!requestManualTurn()) return;
     mode = FeederMode::Manual;
     showingManualResult = false;
-    requestManualTurn();
+  } else {
+    wifiOn();
+    mode = FeederMode::Home;
   }
+  screenWake();
 }
 
 void buttonLoop() {
@@ -55,6 +60,7 @@ void buttonLoop() {
   if (stableDown) {
     pressed = mode != FeederMode::Manual;
     downAt = rawChangedAt;
+    menuAt = now;
     screenWake();
     return;
   }
@@ -62,36 +68,14 @@ void buttonLoop() {
   pressed = false;
   if (mode == FeederMode::Menu) {
     if (rawChangedAt - downAt >= BUTTON_HOLD_MS) chooseMenuOption();
-    else wifiSelected = !wifiSelected;
+    else selection = (selection + 1) % 3;
     return;
   }
 
-  if (mode == FeederMode::Automatic) {
-    if (feedStatus.busy || jogBusy || uxQueueMessagesWaiting(feedQueue)) return;
-    wifiOff();
+  if (mode == FeederMode::Home && !motorOccupied()) {
+    selection = 0;
     mode = FeederMode::Menu;
-    return;
   }
-}
-
-// Read the hardware clock itself so menu seconds test the DS3231.
-void updateRtcMenu() {
-  if (!rtcPresent) rtcInit();
-  if (!rtcPresent) {
-    rtcMenuText = "RTC not found";
-    return;
-  }
-
-  struct tm reading;
-  if (!rtcRead(reading)) {
-    rtcMenuText = "Set clock via Wi-Fi";
-    return;
-  }
-
-  if (!clockValid()) setClockLocal(reading);
-  char text[16];
-  strftime(text, sizeof(text), OLED_TIME_FORMAT, &reading);
-  rtcMenuText = text;
 }
 
 void setup() {
@@ -107,18 +91,24 @@ void setup() {
 
   setenv("TZ", TIMEZONE, 1);
   tzset();
+  defaultSettings();
   loadSettings();
   cfg.sensorSign = 0;  // Relearn with this build’s forward polarity.
   loadDay();
+  restoreDiary();
 
   Wire.begin(PIN_SDA, PIN_SCL, 100000);
   displayInit();
+  kittenSplash();
+  splashAt = millis();
+  splash = oledOk;
   motorInit();
   sensorCheck();
   scaleInit();
   rtcInit();
 
   const bool clockOk = clockFromRtc();
+  recoverInterruptedFeed();
   logEvent(String("Start, firmware " FW_VERSION) + (clockOk ? ", clock ok" : ", clock not set"));
   if (!sensor.present) logEvent("AS5600 not found");
   else if (!sensor.magnetOk) logEvent("AS5600 magnet not detected or wrong distance");
@@ -126,51 +116,50 @@ void setup() {
   if (!oledOk) Serial.println("SH1106 OLED not found");
 
   xTaskCreatePinnedToCore(feedTask, "feed", 8192, nullptr, 2, nullptr, 1);
-  updateRtcMenu();
-  displayUpdate(mode, wifiSelected, buttonDown, rtcMenuText, true);
+  if (!automatic) wifiOn();
+  if (!clockOk) logEvent("Schedule paused until the clock is set");
 }
 
 void loop() {
-  buttonLoop();
-  scaleUpdate();
-
-  static uint32_t lastSecond = 0, lastScreen = 0, lastRtcSync = 0, lastRtcDisplay = 0;
+  static uint32_t lastSecond = 0, lastScreen = 0, lastRtcSync = 0;
   const uint32_t now = millis();
-  wifiLoop();
-
-  if (mode == FeederMode::Menu && now - lastRtcDisplay >= 1000) {
-    lastRtcDisplay = now;
-    updateRtcMenu();
-  }
-
-  if (mode == FeederMode::Automatic) {
-    if (now - lastSecond >= 1000) {
-      lastSecond = now;
-      checkSchedule();
-    }
-  } else if (mode == FeederMode::Manual && manualStatus.load() != ManualStatus::Running) {
-    if (!showingManualResult) {
-      manualDoneAt = now;
-      showingManualResult = true;
-    }
-    if (now - manualDoneAt >= 2200) mode = FeederMode::Menu;
-  }
-
-  static bool shownDown = false, shownSelection = false;
-  static FeederMode shownMode = FeederMode::Menu;
-  const bool refreshScreen = now - lastScreen >= 250 || buttonDown != shownDown ||
-                             wifiSelected != shownSelection ||
-                             mode != shownMode;
-  if (refreshScreen) {
-    lastScreen = now;
-    shownDown = buttonDown;
-    shownSelection = wifiSelected;
-    shownMode = mode;
-  }
-  displayUpdate(mode, wifiSelected, buttonDown, rtcMenuText, refreshScreen);
-  if (now - lastRtcSync >= 6UL * 3600 * 1000 && !feedStatus.busy && !ntpDone) {
+  if (splash && now - splashAt >= 1800) { splash = false; screenWake(); }
+  if (!splash) buttonLoop();
+  scaleUpdate();
+  if (!clockValid() && now - lastRtcSync >= 30000UL) {
     lastRtcSync = now;
-    clockFromRtc();
+    if (!rtcPresent) rtcInit();
+    if (clockFromRtc()) logEvent("Clock recovered");
+  }
+  // The policy runs independently of the OLED, temporary Wi-Fi and manual turns.
+  if (now - lastSecond >= 1000 || !lastSecond) {
+    lastSecond = now;
+    checkSchedule();
+  }
+  wifiLoop();
+  if (mode == FeederMode::Menu && !buttonDown && now - menuAt >= 30000UL)
+    mode = FeederMode::Home;
+  if (mode == FeederMode::Manual && manualStatus.load() != ManualStatus::Running) {
+    if (!showingManualResult) { manualDoneAt = now; showingManualResult = true; }
+    if (now - manualDoneAt >= 2200) mode = FeederMode::Home;
+  }
+  static bool shownDown = false;
+  static uint8_t shownSelection = 255;
+  static FeederMode shownMode = FeederMode::Home;
+  const bool refresh = now - lastScreen >= 250 || buttonDown != shownDown ||
+                       selection != shownSelection || mode != shownMode;
+  if (!splash) {
+    if (refresh) {
+      lastScreen = now;
+      shownDown = buttonDown;
+      shownSelection = selection;
+      shownMode = mode;
+    }
+    displayUpdate(mode, selection, buttonDown, refresh);
+  }
+  if (now - lastRtcSync >= 6UL * 3600 * 1000 && !motorOccupied() && !ntpDone) {
+    lastRtcSync = now;
+    if (!clockFromRtc()) logEvent("RTC unavailable, using ESP32 clock");
   }
   delay(5);
 }

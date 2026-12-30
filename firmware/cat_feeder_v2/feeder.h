@@ -42,7 +42,9 @@ SemaphoreHandle_t textMutex;   // the log and lastResult are used by two tasks: 
 enum class FeedSource : uint8_t { Schedule, Web, Manual };
 enum class ManualStatus : uint8_t { Running, Complete, Jammed, Interrupted };
 std::atomic<ManualStatus> manualStatus{ManualStatus::Complete};
-struct FeedRequest { float grams; FeedSource source; };
+struct FeedRequest { float grams; FeedSource source; int key; };
+std::atomic<bool> feedPending{false};
+bool motorOccupied() { return feedPending.load() || feedStatus.busy || jogBusy; }
 QueueHandle_t feedQueue;
 
 // ---------- event log (newest first on the web page) ----------
@@ -57,10 +59,43 @@ void logEvent(const String& msg) {
   xSemaphoreGive(textMutex);
   Serial.println(line);
 }
-void setResult(const String& s) {
+// One bounded NVS record per feeding outcome, independent of the live event log.
+struct Diary {
+  char rows[12][100];
+  char success[100];
+  uint8_t next;
+} diary = {};
+String lastSuccess() {
+  xSemaphoreTake(textMutex, portMAX_DELAY);
+  String line(diary.success);
+  xSemaphoreGive(textMutex);
+  return line;
+}
+void restoreDiary() {
+  Preferences p;
+  if (!p.begin("feeder", true)) return;
+  if (p.getBytesLength("diary") == sizeof(diary)) p.getBytes("diary", &diary, sizeof(diary));
+  p.end();
+  if (diary.next >= 12) diary = {};
+  for (int i = 0; i < 12; ++i) {
+    const char* row = diary.rows[(diary.next + i) % 12];
+    if (!row[0]) continue;
+    logLines[logHead++] = row;
+    feedStatus.lastResult = row;
+  }
+}
+void setResult(const String& s, bool success = false) {
+  String stamp = timeText("%Y-%m-%d %H:%M") + "  " + s;
   xSemaphoreTake(textMutex, portMAX_DELAY);
   feedStatus.lastResult = s;
+  strlcpy(diary.rows[diary.next], stamp.c_str(), sizeof(diary.rows[0]));
+  diary.next = (diary.next + 1) % 12;
+  if (success) strlcpy(diary.success, stamp.c_str(), sizeof(diary.success));
+  Preferences p;
+  bool saved = p.begin("feeder", false) && p.putBytes("diary", &diary, sizeof(diary)) == sizeof(diary);
+  p.end();
   xSemaphoreGive(textMutex);
+  if (!saved) logEvent("History write failed");
   logEvent(s);
 }
 String getResult() {
@@ -71,38 +106,70 @@ String getResult() {
 }
 
 // ---------- day handling ----------
+int dayNumber(const struct tm& t) { return t.tm_year * 366 + t.tm_yday; }
+int minuteKey(const struct tm& t) { return dayNumber(t) * 1440 + t.tm_hour * 60 + t.tm_min; }
+
+// Only the motor task writes day state after startup.
 void newDayIfNeeded() {
   struct tm t;
   if (!localNow(t)) return;
-  if (t.tm_yday != day.yday) {
-    day.yday = t.tm_yday;
+  if (day.yday == t.tm_yday) {  // migrate the earlier yearless record
+    day.yday = dayNumber(t);
+    if (day.lastMealKey >= 0) day.lastMealKey += t.tm_year * 366 * 1440;
+  } else if (day.yday != dayNumber(t)) {
+    day.yday = dayNumber(t);
     day.givenG = 0;
-    saveDay();
+    day.afterFeedG = NAN;
   }
 }
-
-bool requestFeed(float grams, FeedSource source) {
-  if (grams <= 0 || grams > 200) return false;
-  FeedRequest r{grams, source};
-  return xQueueSend(feedQueue, &r, 0) == pdTRUE;
+bool requestFeed(float grams, FeedSource source, int key = -1) {
+  if (grams <= 0 || grams > 200 || feedPending.exchange(true)) return false;
+  FeedRequest r{grams, source, key};
+  if (xQueueSend(feedQueue, &r, 0) == pdTRUE) return true;
+  feedPending.store(false);
+  return false;
 }
 
 bool requestManualTurn() {
+  if (feedPending.exchange(true)) return false;
   manualStatus.store(ManualStatus::Running);
-  const FeedRequest request{0, FeedSource::Manual};
+  const FeedRequest request{0, FeedSource::Manual, -1};
   if (xQueueSend(feedQueue, &request, 0) == pdTRUE) return true;
+  feedPending.store(false);
   manualStatus.store(ManualStatus::Interrupted);
+  return false;
+}
+
+// A power cut leaves an uncertain amount. Count the requested portion conservatively.
+void recoverInterruptedFeed() {
+  if (!storageReady || day.pendingG <= 0) return;
+  day.givenG += day.pendingG;
+  day.pendingG = 0;
+  if (!saveDay()) storageReady = false;
+  setResult("Interrupted feed: amount unknown, check bowl. No retry.");
+}
+
+bool reservePortion(float grams) {
+  day.pendingG = grams;
+  if (saveDay()) return true;
+  day.pendingG = 0;
   return false;
 }
 
 void doManualTurn() {
   newDayIfNeeded();
+  if (!storageReady || !reservePortion(cfg.gramsPerTurn)) {
+    setResult("Manual: skipped, storage unavailable");
+    manualStatus.store(ManualStatus::Interrupted);
+    return;
+  }
   sensorCheck();
   float degrees = 0;
   const MoveResult result = augerMove(1.0f, MANUAL_RPM, &degrees);
   const float turns = result == MOVE_OK ? 1.0f : constrain(degrees / 360.0f, 0.0f, 1.0f);
   day.givenG += turns * cfg.gramsPerTurn;
-  saveDay();
+  day.pendingG = 0;
+  if (!saveDay()) logEvent("Daily totals write failed");
 
   if (result == MOVE_STALL) {
     feedStatus.alarm = ALARM_JAM;
@@ -112,7 +179,7 @@ void doManualTurn() {
     setResult("Manual: turn interrupted");
     manualStatus.store(ManualStatus::Interrupted);
   } else {
-    setResult("Manual: one forward turn");
+    setResult("Manual: one forward turn", true);
     manualStatus.store(ManualStatus::Complete);
   }
 }
@@ -135,7 +202,7 @@ void doFeed(const FeedRequest& r) {
   const String who = r.source == FeedSource::Schedule ? "Meal" : "Web";
 
   // 1. checks
-  if (clockValid() && day.givenG + r.grams > cfg.dailyMaxG + 0.5f) {
+  if (day.givenG + r.grams > cfg.dailyMaxG + 0.5f) {
     setResult(who + ": skipped, daily limit " + String(cfg.dailyMaxG, 0) + " g"); return;
   }
   bool useScale = scaleUsable();
@@ -145,6 +212,7 @@ void doFeed(const FeedRequest& r) {
   if (useScale && r.source == FeedSource::Schedule && scale.bowlG >= cfg.maxInBowlG) {
     setResult(who + ": skipped, bowl still has " + String(scale.bowlG, 0) + " g"); return;
   }
+  if (!reservePortion(r.grams)) { setResult(who + ": skipped, storage unavailable"); return; }
   sensorCheck();
   if (!sensor.present || !sensor.magnetOk) logEvent("Warning: angle sensor not ready, feeding without jam check");
 
@@ -216,8 +284,9 @@ void doFeed(const FeedRequest& r) {
   // 8. totals
   day.givenG += delivered;
   if (useScale) day.afterFeedG = w0 + delivered;
-  saveDay();
-  setResult(result);
+  day.pendingG = 0;
+  if (!saveDay()) logEvent("Daily totals write failed");
+  setResult(result, !abortMove && !jammed && delivered > 0 && feedStatus.alarm != ALARM_EMPTY);
 }
 
 void feedTask(void*) {
@@ -228,33 +297,51 @@ void feedTask(void*) {
     abortMove = false;
     feedStatus.busy = true;
     if (r.source == FeedSource::Manual) doManualTurn();
-    else doFeed(r);
+    else if (r.source == FeedSource::Schedule) {
+      struct tm t;
+      newDayIfNeeded();
+      if (!localNow(t) || minuteKey(t) != r.key) {
+        setResult("Meal: skipped, clock changed");
+      } else if (r.key > day.lastMealKey) {
+        // Persist before moving. A reboot during delivery must never replay it.
+        day.lastMealKey = r.key;
+        if (!saveDay()) setResult("Meal: skipped, flash write failed");
+        else doFeed(r);
+      }
+    } else doFeed(r);
     feedStatus.busy = false;
     abortMove = false;
     xSemaphoreGive(motorMutex);
+    feedPending.store(false);
   }
 }
 
 // ---------- schedule: called once a second from loop() ----------
 void checkSchedule() {
+  static int submitted = -1;
+  static int waiting = -1;
   struct tm t;
-  if (!localNow(t)) return;                         // no clock yet: no scheduled meals
-  newDayIfNeeded();
-  int key = t.tm_yday * 1440 + t.tm_hour * 60 + t.tm_min;
-  if (key == day.lastMealKey) return;
-  for (int i = 0; i < MAX_MEALS; i++) {
-    const Meal& m = cfg.meals[i];
-    if (m.on && m.hour == t.tm_hour && m.minute == t.tm_min) {
-      day.lastMealKey = key;                         // saved at once: a reboot in this minute cannot feed twice
-      saveDay();
-      requestFeed(m.grams, FeedSource::Schedule);
-      return;
-    }
+  if (!automatic || !storageReady || !localNow(t)) return;
+  const int key = minuteKey(t);
+  if (waiting >= 0 && waiting != key) {
+    setResult("Meal: skipped, motor busy for entire minute");
+    waiting = -1;
   }
+  if (key <= submitted) return;
+  for (const Meal& m : cfg.meals) {
+    if (!m.on || m.hour != t.tm_hour || m.minute != t.tm_min) continue;
+    if (requestFeed(m.grams, FeedSource::Schedule, key)) {
+      submitted = key;
+      waiting = -1;
+    } else waiting = key;  // retry throughout this minute
+    return;
+  }
+  waiting = -1;
 }
 
 // Next enabled meal from now (for the screen and the web page). Returns -1 if none.
 int nextMeal(int& inMinutes) {
+  if (!automatic || !storageReady) return -1;
   struct tm t;
   if (!localNow(t)) return -1;
   int now = t.tm_hour * 60 + t.tm_min, best = -1, bestD = 99999;
