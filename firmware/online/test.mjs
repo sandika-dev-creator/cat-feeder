@@ -3,13 +3,29 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import worker,{Relay} from './worker.mjs';
 const feeder=new Relay();
+const db=new Map();
+const ctx={storage:{get:k=>structuredClone(db.get(k)),put:(k,v)=>db.set(k,structuredClone(v))},blockConcurrencyWhile:fn=>fn()};
+let cookie='',login;
 const env={OWNER_KEY:'a'.repeat(64),DEVICE_KEY:'b'.repeat(64),
-  FEEDER:{idFromName:x=>x,get:()=>feeder}};
+  FEEDER:{idFromName:x=>x,get:name=>name==="auth"?login:feeder}};
+login=new Relay(ctx,env);
 function send(path,key=env.OWNER_KEY,body=''){
   const method=['/api/status','/api/log'].includes(path)?'GET':'POST';
   return worker.fetch(new Request('https://unit.test'+path,{method,headers:{
-    Authorization:'Bearer '+key},body:method==='POST'?body:undefined}),env)
+    Origin:'https://unit.test',...(key===env.OWNER_KEY&&cookie?{cookie}:{}),Authorization:'Bearer '+key},body:method==='POST'?body:undefined}),env)
 }
+const proof='c'.repeat(64);
+const setup=owner=>send('/auth/setup',env.OWNER_KEY,JSON.stringify({owner,proof}));
+assert.equal((await setup('wrong')).status,401);
+assert.equal((await send('/api/status')).status,401);
+const registered=await setup(env.OWNER_KEY);
+assert.match(registered.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=31536000/);
+cookie=registered.headers.get('set-cookie').split(';')[0];
+assert.equal((await send('/auth/session')).status,200);
+await send('/auth/logout');
+assert.equal((await send('/auth/session')).status,401);
+const signed=await send('/auth/login',env.OWNER_KEY,JSON.stringify({proof}));
+cookie=signed.headers.get('set-cookie').split(';')[0];
 assert.equal((await send('/api/status','wrong')).status,401);
 assert.equal((await send('/api/feed',env.DEVICE_KEY,'g=10')).status,401);
 assert.equal((await send('/bridge/poll')).status,401);
@@ -45,3 +61,12 @@ new Function(page.split('<script>')[1].split('</script>')[0]);
 const data=read('../cat_feeder_v2/web_page.h').match(/0x[0-9a-f]{2}/g).map(Number);
 assert.equal(gunzipSync(Buffer.from(data)).toString('utf8'),page);
 console.log('Relay authentication, offline rejection, live dispatch, duplicate responses and dashboard parity passed.');
+
+for(let i=0;i<6;i++)assert.equal((await send('/auth/login',env.OWNER_KEY,JSON.stringify({proof:'d'.repeat(64)}))).status,i<5?401:429);
+const {dashboard}=await import('./dashboard.mjs');
+const html=dashboard(page);
+new Function(html.split('<script>')[1].split('</script>')[0]);
+assert.match(html,/Create your password/);
+assert.match(html,/Log out/);
+assert.doesNotMatch(html,/Bearer |function unlock/);
+console.log('Password setup, login, logout, cookie and throttling passed.');

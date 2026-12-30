@@ -1,4 +1,5 @@
-// One feeder, no accounts or database writes. All command state dies with this instance.
+import {authenticate} from './auth.mjs';
+import {dashboard} from './dashboard.mjs';
 const routes = new Map([
   ['/api/status','GET'], ['/api/log','GET'], ['/api/history/clear','POST'], ['/api/feed','POST'],
   ['/api/stop','POST'], ['/api/mode','POST'], ['/api/meals','POST'],
@@ -13,23 +14,35 @@ export default {
     if (url.protocol!=='https:') return result(400,'HTTPS required');
     if (path==='/' || path==='/index.html') {
       const res = await env.ASSETS.fetch(new URL('/',url));
-      const headers = new Headers(res.headers);
+      const headers = new Headers({'Content-Type':'text/html; charset=utf-8'});
       headers.set('Content-Security-Policy',"default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
       headers.set('Cache-Control','no-store');
-      return new Response(res.body,{headers});
+      return new Response(dashboard(await res.text()),{headers});
     }
     const device = path==='/bridge/poll' || /^\/bridge\/result\/[a-f0-9-]{36}\/(200|400)$/.test(path);
-    if ((device?'POST':routes.get(path))!==req.method) return result(404,'Unknown endpoint');
-    const secret = device ? env.DEVICE_KEY : env.OWNER_KEY;
-    if (!secret || !/^[a-f0-9]{64}$/.test(secret) || env.OWNER_KEY===env.DEVICE_KEY ||
-        req.headers.get('Authorization')!=='Bearer '+secret) return result(401,'Invalid access key');
-    if (Number(req.headers.get('content-length'))>8192) return result(413,'Too large');
-    const obj = env.FEEDER.get(env.FEEDER.idFromName('single'));
-    return obj.fetch(req);
+    const auth=['/auth/session','/auth/setup','/auth/login','/auth/logout'].includes(path);
+    if ((device||auth?'POST':routes.get(path))!==req.method) return result(404,'Unknown endpoint');
+    if(Number(req.headers.get('content-length'))>8192)return result(413,'Too large');
+    const object=name=>env.FEEDER.get(env.FEEDER.idFromName(name));
+    if(device){
+      if(!/^[a-f0-9]{64}$/.test(env.DEVICE_KEY||'')||env.OWNER_KEY===env.DEVICE_KEY||
+         req.headers.get('Authorization')!=='Bearer '+env.DEVICE_KEY)return result(401,'Invalid access key');
+      return object('single').fetch(req);
+    }
+    if(req.method==='POST' && req.headers.get('Origin')!==url.origin)return result(403,'Invalid origin');
+    if(auth)return object('auth').fetch(req);
+    if(!req.headers.has('cookie'))return result(401,'Sign in');
+    const check=await object('auth').fetch(new Request(new URL('/auth/session',url),{
+      method:'POST',headers:{cookie:req.headers.get('cookie')}}));
+    if(!check.ok)return result(401,'Sign in');
+    const res=await object('single').fetch(req);
+    const headers=new Headers(res.headers);
+    if(check.headers.has('set-cookie'))headers.set('set-cookie',check.headers.get('set-cookie'));
+    return new Response(res.body,{status:res.status,headers});
   }
 };
 export class Relay {
-  constructor() { this.poll=null; this.inFlight=null; this.pending=null; this.last=0; }
+  constructor(ctx,env) { this.ctx=ctx; this.env=env; this.poll=null; this.inFlight=null; this.pending=null; this.last=0; }
   dispatch() {
     if (!this.poll || !this.pending || this.inFlight) return;
     const msg = this.pending;
@@ -42,6 +55,7 @@ export class Relay {
   }
   async fetch(req) {
     const path=new URL(req.url).pathname;
+    if(path.startsWith('/auth/'))return this.ctx.blockConcurrencyWhile(()=>authenticate(req,this.ctx.storage,this.env));
     if (path==='/bridge/poll') {
       // A fresh poll cannot inherit a command already sent to a lost connection.
       this.last=Date.now();
