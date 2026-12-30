@@ -13,7 +13,7 @@ how the logic works, all settings, the web API, troubleshooting, and notes for t
 
 Library for v2: **U8g2** (SH1106 OLED). Install **HX711** (Bogdan Necula) when enabling the load cell in config.h.
 
-At startup, one click moves the menu highlight and a one-second hold selects it. Manual runs one forward turn. Wi-Fi opens the existing dashboard and enables scheduled feeding.
+Version 2.3.0 boots into the saved mode after the Meaw splash. Automatic runs enabled meals in the background. Tap to open or scroll the OLED menu and hold for one second to select. Automatic saves the mode, Manual runs one turn, and Wi-Fi opens the dashboard. The dashboard also offers Wi-Fi controlled mode for continuous local control with schedules paused.
 Board: **ESP32 Dev Module**, partition scheme **Default 4MB with spiffs**.
 
 Never put your real Wi-Fi password in the code: type it on the feeder's web page (it is stored only inside the feeder).
